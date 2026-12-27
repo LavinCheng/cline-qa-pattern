@@ -1,0 +1,4 @@
+family,value,minimum,grid,actual,case_id,private_label
+spacing,19,20,1,FAIL,,SYNTHETIC_SAMPLE
+spacing,20,20,1,PASS,,SYNTHETIC_SAMPLE
+spacing,21,20,1,PASS,,SYNTHETIC_SAMPLE
