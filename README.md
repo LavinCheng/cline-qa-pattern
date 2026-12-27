@@ -1,5 +1,7 @@
 # QA Pattern · Cline 原生插件
 
+参阅 [PDK QA Pattern 技术方案](docs/pdk-qa-architecture.md)，了解从规则建模、版图生成到 EDA 执行、脱敏与版本回归的设计。当前插件仅实现合成用例生成与二值结果比对。
+
 只安装 qa-pattern.ts。sanitize.py 是独立的离线转换器，example.csv 全部为虚构数据。无需把工艺包放进 Cline 工作区。
 
 ## 安装
