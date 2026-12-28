@@ -1,0 +1,57 @@
+{
+  "job": "a739d840eeaf44f5a7d7472c4c13a550",
+  "suite": "spacing",
+  "synthetic": true,
+  "status": "MATCH",
+  "total": 6,
+  "violations": 2,
+  "mismatches": [],
+  "cases": [
+    {
+      "id": "SYN_SPACE_LOW_X",
+      "expected": "ERROR",
+      "actual": "ERROR",
+      "measured": 9,
+      "markers": [
+        "(29,0;29,40)|(20,40;20,0) props={}"
+      ]
+    },
+    {
+      "id": "SYN_SPACE_LOW_Y",
+      "expected": "ERROR",
+      "actual": "ERROR",
+      "measured": 9,
+      "markers": [
+        "(0,20;40,20)|(40,29;0,29) props={}"
+      ]
+    },
+    {
+      "id": "SYN_SPACE_AT_X",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 10,
+      "markers": []
+    },
+    {
+      "id": "SYN_SPACE_AT_Y",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 10,
+      "markers": []
+    },
+    {
+      "id": "SYN_SPACE_HIGH_X",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 11,
+      "markers": []
+    },
+    {
+      "id": "SYN_SPACE_HIGH_Y",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 11,
+      "markers": []
+    }
+  ]
+}

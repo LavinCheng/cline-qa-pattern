@@ -1,0 +1,18 @@
+{
+  "spacing": {
+    "id": "SYN_SPACE",
+    "layer": "A",
+    "check": "spacing",
+    "minimum": 10,
+    "grid": 1,
+    "expect": {"LOW": "ERROR", "AT": "CLEAN", "HIGH": "CLEAN"}
+  },
+  "boolean": {
+    "id": "SYN_BOOL",
+    "layer": {"difference": [{"intersection": ["A", "B"]}, "C"]},
+    "check": "width",
+    "minimum": 10,
+    "grid": 1,
+    "expect": {"LOW": "ERROR", "AT": "CLEAN", "HIGH": "CLEAN", "MASKED": "CLEAN"}
+  }
+}

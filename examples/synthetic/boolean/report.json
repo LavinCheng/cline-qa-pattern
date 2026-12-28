@@ -1,0 +1,71 @@
+{
+  "job": "a82e2680f28a47d1b4f89b592de63e0e",
+  "suite": "boolean",
+  "synthetic": true,
+  "status": "MATCH",
+  "total": 8,
+  "violations": 2,
+  "mismatches": [],
+  "cases": [
+    {
+      "id": "SYN_BOOL_LOW_X",
+      "expected": "ERROR",
+      "actual": "ERROR",
+      "measured": 9,
+      "markers": [
+        "(16,0;16,40)|(25,40;25,0) props={}"
+      ]
+    },
+    {
+      "id": "SYN_BOOL_LOW_Y",
+      "expected": "ERROR",
+      "actual": "ERROR",
+      "measured": 9,
+      "markers": [
+        "(40,16;0,16)|(0,25;40,25) props={}"
+      ]
+    },
+    {
+      "id": "SYN_BOOL_AT_X",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 10,
+      "markers": []
+    },
+    {
+      "id": "SYN_BOOL_AT_Y",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 10,
+      "markers": []
+    },
+    {
+      "id": "SYN_BOOL_HIGH_X",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 11,
+      "markers": []
+    },
+    {
+      "id": "SYN_BOOL_HIGH_Y",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": 11,
+      "markers": []
+    },
+    {
+      "id": "SYN_BOOL_MASKED_X",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": null,
+      "markers": []
+    },
+    {
+      "id": "SYN_BOOL_MASKED_Y",
+      "expected": "CLEAN",
+      "actual": "CLEAN",
+      "measured": null,
+      "markers": []
+    }
+  ]
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "id": "SYN_BOOL_LOW_X",
+    "scenario": "LOW",
+    "axis": "X",
+    "expected": "ERROR",
+    "target": 9,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        25,
+        40
+      ],
+      [
+        "B",
+        5,
+        -5,
+        35,
+        45
+      ],
+      [
+        "C",
+        0,
+        -5,
+        16,
+        45
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_LOW_Y",
+    "scenario": "LOW",
+    "axis": "Y",
+    "expected": "ERROR",
+    "target": 9,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        25
+      ],
+      [
+        "B",
+        -5,
+        5,
+        45,
+        35
+      ],
+      [
+        "C",
+        -5,
+        0,
+        45,
+        16
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_AT_X",
+    "scenario": "AT",
+    "axis": "X",
+    "expected": "CLEAN",
+    "target": 10,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        25,
+        40
+      ],
+      [
+        "B",
+        5,
+        -5,
+        35,
+        45
+      ],
+      [
+        "C",
+        0,
+        -5,
+        15,
+        45
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_AT_Y",
+    "scenario": "AT",
+    "axis": "Y",
+    "expected": "CLEAN",
+    "target": 10,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        25
+      ],
+      [
+        "B",
+        -5,
+        5,
+        45,
+        35
+      ],
+      [
+        "C",
+        -5,
+        0,
+        45,
+        15
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_HIGH_X",
+    "scenario": "HIGH",
+    "axis": "X",
+    "expected": "CLEAN",
+    "target": 11,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        25,
+        40
+      ],
+      [
+        "B",
+        5,
+        -5,
+        35,
+        45
+      ],
+      [
+        "C",
+        0,
+        -5,
+        14,
+        45
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_HIGH_Y",
+    "scenario": "HIGH",
+    "axis": "Y",
+    "expected": "CLEAN",
+    "target": 11,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        25
+      ],
+      [
+        "B",
+        -5,
+        5,
+        45,
+        35
+      ],
+      [
+        "C",
+        -5,
+        0,
+        45,
+        14
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_MASKED_X",
+    "scenario": "MASKED",
+    "axis": "X",
+    "expected": "CLEAN",
+    "target": null,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        25,
+        40
+      ],
+      [
+        "B",
+        5,
+        -5,
+        35,
+        45
+      ],
+      [
+        "C",
+        0,
+        -5,
+        25,
+        45
+      ]
+    ]
+  },
+  {
+    "id": "SYN_BOOL_MASKED_Y",
+    "scenario": "MASKED",
+    "axis": "Y",
+    "expected": "CLEAN",
+    "target": null,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        25
+      ],
+      [
+        "B",
+        -5,
+        5,
+        45,
+        35
+      ],
+      [
+        "C",
+        -5,
+        0,
+        45,
+        25
+      ]
+    ]
+  }
+]

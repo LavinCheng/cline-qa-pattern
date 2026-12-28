@@ -1,10 +1,23 @@
 # QA Pattern · Cline 原生插件
 
-参阅 [PDK QA Pattern 技术方案](docs/pdk-qa-architecture.md)，了解从规则建模、版图生成到 EDA 执行、脱敏与版本回归的设计。当前插件仅实现合成用例生成与二值结果比对。
+V2 以 [index.ts](index.ts) 为包入口，支持从固定合成规则生成 GDS、回读并执行 KLayout 间距和布尔派生层宽度检查。参阅 [V2 技术设计](docs/qa-pattern-v2.md) 和 [本地运行与测试](docs/local-verification.md)。[原始方案](docs/pdk-qa-architecture.md) 保留更广的 PDK 验证范围。
 
-只安装 qa-pattern.ts。sanitize.py 是独立的离线转换器，example.csv 全部为虚构数据。无需把工艺包放进 Cline 工作区。
+在已配置的测试工作区输入 `/qa-demo spacing` 或 `/qa-demo boolean`。模型也可以调用 `qa_drc_demo`。原始 GDS 和标记保存在本地任务目录。
 
-## 安装
+## 合成样例
+
+下列样例仅使用虚构图层和网格。每组有两个刻意构造的违规，用来检查漏报。
+
+| 套件 | GDS | 中间文件 | 检查报告 |
+|---|---|---|---|
+| 最小间距 | [6 例](examples/synthetic/spacing/pattern.gds) | [规则、计划与坐标](examples/synthetic/spacing) | [report.json](examples/synthetic/spacing/report.json) |
+| 布尔派生层宽度 | [8 例](examples/synthetic/boolean/pattern.gds) | [规则、计划与坐标](examples/synthetic/boolean) | [report.json](examples/synthetic/boolean/report.json) |
+
+## 旧版单文件插件
+
+下文仅适用于只安装 qa-pattern.ts 的兼容模式，和 V2 目录包二选一。sanitize.py 是独立的离线转换器，example.csv 全部为虚构数据。无需把工艺包放进 Cline 工作区。
+
+### 单文件安装
 
 在支持原生插件的 Cline CLI 中，从本目录执行以下命令，然后新建会话。
 
@@ -14,7 +27,7 @@ cline plugin install ./qa-pattern.ts
 
 也可以单独复制 qa-pattern.ts 到目标工作区的 .cline/plugins/。使用宿主提供的 @cline/core。参考 [Cline 官方插件示例](https://github.com/cline/cline/tree/main/sdk/examples/plugins)。
 
-## 使用
+### 单文件使用
 
 在 Cline 中输入 “调用 qa_pattern_generate，suite 选 spacing，列出边界和预期结果”。可选 all、width、spacing、enclosure、pcell。
 
@@ -22,7 +35,7 @@ cline plugin install ./qa-pattern.ts
 
 P01 到 P24 是两档宽度、两档长度、三档指数量和有无保护环的笛卡尔积。以生成工具返回的编号映射为准。假定组合均合法，PASS 仅指 PCell 创建成功。若实际工艺有非法组合，不要按这套预期评估它们。
 
-## 私有结果离线转换
+### 私有结果离线转换
 
 在 Cline 访问范围外的本地环境，先把检查结果整理为 CSV。每批每类只放一个目标规则、一个条件组合。不要把原始报告、真实参数、映射表或路径交给模型。脚本不解析厂商专有格式。
 
@@ -43,7 +56,7 @@ python3 sanitize.py < example.csv > sanitized.json
 
 MATCH 表示所选套件全部符合预期，INCOMPLETE 表示缺项，MISMATCH 表示存在不符。两者同时出现时以 MISMATCH 为主并列出 missing。单个用例预期 FAIL 且实际 FAIL 也算符合。
 
-## 数据边界
+### 单文件数据边界
 
 插件无文件读写、网络请求和自定义日志。脱敏采用固定字段和枚举白名单，输出仍透露测试类别、覆盖情况和结果。若这些也受保密约束，仅使用合成生成器。插件无法清除已经发送到对话或宿主日志的内容，也不限制其他工具读取文件。切勿要求 Cline 读取原始 CSV 或代为执行真实数据转换。
 

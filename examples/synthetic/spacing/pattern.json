@@ -1,0 +1,140 @@
+[
+  {
+    "id": "SYN_SPACE_LOW_X",
+    "scenario": "LOW",
+    "axis": "X",
+    "expected": "ERROR",
+    "target": 9,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        20,
+        40
+      ],
+      [
+        "A",
+        29,
+        0,
+        49,
+        40
+      ]
+    ]
+  },
+  {
+    "id": "SYN_SPACE_LOW_Y",
+    "scenario": "LOW",
+    "axis": "Y",
+    "expected": "ERROR",
+    "target": 9,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        20
+      ],
+      [
+        "A",
+        0,
+        29,
+        40,
+        49
+      ]
+    ]
+  },
+  {
+    "id": "SYN_SPACE_AT_X",
+    "scenario": "AT",
+    "axis": "X",
+    "expected": "CLEAN",
+    "target": 10,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        20,
+        40
+      ],
+      [
+        "A",
+        30,
+        0,
+        50,
+        40
+      ]
+    ]
+  },
+  {
+    "id": "SYN_SPACE_AT_Y",
+    "scenario": "AT",
+    "axis": "Y",
+    "expected": "CLEAN",
+    "target": 10,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        20
+      ],
+      [
+        "A",
+        0,
+        30,
+        40,
+        50
+      ]
+    ]
+  },
+  {
+    "id": "SYN_SPACE_HIGH_X",
+    "scenario": "HIGH",
+    "axis": "X",
+    "expected": "CLEAN",
+    "target": 11,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        20,
+        40
+      ],
+      [
+        "A",
+        31,
+        0,
+        51,
+        40
+      ]
+    ]
+  },
+  {
+    "id": "SYN_SPACE_HIGH_Y",
+    "scenario": "HIGH",
+    "axis": "Y",
+    "expected": "CLEAN",
+    "target": 11,
+    "boxes": [
+      [
+        "A",
+        0,
+        0,
+        40,
+        20
+      ],
+      [
+        "A",
+        0,
+        31,
+        40,
+        51
+      ]
+    ]
+  }
+]
