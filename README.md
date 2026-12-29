@@ -4,6 +4,12 @@ V2 以 [index.ts](index.ts) 为包入口，支持从固定合成规则生成 GDS
 
 在已配置的测试工作区输入 `/qa-demo spacing` 或 `/qa-demo boolean`。模型也可以调用 `qa_drc_demo`。原始 GDS 和标记保存在本地任务目录。
 
+## 后续开发方案（设计阶段）
+
+1. [Word 规则解析](docs/word-rule-parsing.md) — 从 DOCX 提取证据，生成脱敏 Markdown，审核并冻结 Rule IR。
+2. [复杂布尔规则](docs/boolean-rules.md) — 区分派生图层与适用条件，构造 Good / Bad 对照并逐边检查。
+3. [工程师反馈记忆](docs/engineer-feedback.md) — 处理改图、个人偏好、版本冲突和团队审核。
+
 ## 合成样例
 
 下列样例仅使用虚构图层和网格。每组有两个刻意构造的违规，用来检查漏报。
