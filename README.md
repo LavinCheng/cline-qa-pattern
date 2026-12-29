@@ -1,6 +1,6 @@
 # QA Pattern · Cline 原生插件
 
-从工作区的 [rules.md 示例](examples/rules.md) 生成 Good / Bad 版图。Cline 命令为 `/qa-gds`，原生工具为 `qa_generate_gds`，两者均不接受参数。Desktop 左侧 QA Pattern 提供相同的生成入口和按规则并排预览。[安装与使用](desktop/README.md)
+从工作区的 [rules.md 示例](examples/rules.md) 生成 Good / Bad 版图。Cline 命令为 `/qa-gds`，原生工具为 `qa_generate_gds`。常规生成无需参数，Vn.3 实验可选传入条款证据号。Desktop 左侧 QA Pattern 提供相同的生成入口和按规则并排预览。[安装与使用](desktop/README.md) · [Cline 插件实现、Skills 与 Desktop 接入](docs/cline-plugin-implementation.md)
 
 ```text
 rules.md  →  rule.json  →  pattern.json  →  pattern.gds
