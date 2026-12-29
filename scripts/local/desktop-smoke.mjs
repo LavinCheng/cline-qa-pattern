@@ -51,24 +51,31 @@ try {
     buf=parts.pop()
     for(const line of parts){try {const msg=JSON.parse(line); if(msg.type==="ready") endpoint=msg.wsEndpoint}catch{}}
   }})()
-  socket=new WebSocket(await until(()=>endpoint))
+  socket=new WebSocket(await until(()=>endpoint), {headers:{Origin:"http://localhost:3125"}})
   socket.onmessage=e=>messages.push(JSON.parse(String(e.data)))
   await until(()=>messages.find(m=>m.event?.name==="hub_status" && m.event.payload.state==="ready"))
   const catalog=await call("list_plugin_commands",{workspacePath:work})
   console.log("catalog",catalog)
-  assert(catalog.commands.some(c=>c.name==="qa-demo"))
+  assert(catalog.commands.some(c=>c.name==="qa-gds"))
   assert(await call("is_workspace_trusted",{path:work}))
   const {sessionId}=await call("chat_session_command",{request:{action:"start",config:{
     provider:"openai", model:"qa-local",baseUrl:"http://127.0.0.1:1/v1",apiKey:"local-test-only",
     workspaceRoot:work,cwd:work,mode:"act",enableTools:true,
   }}})
-  for(const suite of ["boolean","spacing"]) {
-    const ans=await call("chat_session_command",{request:{action:"send",sessionId,prompt:"/qa-demo "+suite}})
-    assert(ans.commandHandled)
-    const event=await until(()=>messages.find(m=>m.event?.name==="chat_command_output" && m.event.payload.text.includes(suite)))
-    console.log(event.event.payload.text)
-    assert(event.event.payload.text.includes("MATCH") && !event.event.payload.text.includes("MISMATCH"))
+  if(process.argv.includes("--panel")){
+    const result=await call("qa_pattern_run",{action:"generate"})
+    assert.equal(result.batch?.rules.length,5,JSON.stringify(result).slice(0,180))
+    assert.equal(result.batch.cases.length,30)
+    const loaded=await call("qa_pattern_run",{action:"load",job:result.batch.job})
+    assert.deepEqual(loaded,result)
+    assert.equal((await call("qa_pattern_run",{action:"load",job:"../outside"})).error,"INVALID")
+    console.log("Generated and reloaded 30 cells",result.batch.job)
   }
+  const ans=await call("chat_session_command",{request:{action:"send",sessionId,prompt:"/qa-gds"}})
+  assert(ans.commandHandled)
+  const event=await until(()=>messages.find(m=>m.event?.name==="chat_command_output"))
+  console.log(event.event.payload.text)
+  assert(event.event.payload.text.includes("Good 20 · Bad 10"))
 } finally {
   socket?.close()
   child.kill()

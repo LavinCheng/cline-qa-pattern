@@ -3,73 +3,52 @@ import { isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { createTool, type AgentPlugin } from "@cline/core"
-import legacy from "./qa-pattern.ts"
 
 const run = promisify(execFile)
-const script = fileURLToPath(new URL("./engine/demo.py", import.meta.url))
-const unavailable = { status: "INCONCLUSIVE", error: "ENGINE_UNAVAILABLE" } as const
-const invalid = { status: "INCONCLUSIVE", error: "USE_SPACING_OR_BOOLEAN" } as const
+const script = fileURLToPath(new URL("./engine/patterns.py", import.meta.url))
+const unavailable = { status: "UNAVAILABLE", error: "ENGINE" } as const
 
-// Accept no paths, raw documents, command strings or private geometry from the model.
-async function demo(suite: unknown, signal?: AbortSignal) {
-  if (suite !== "spacing" && suite !== "boolean") return invalid
+async function generate(cwd?: string, signal?: AbortSignal) {
   const python = process.env.QA_PYTHON
   const out = process.env.QA_OUTPUT_DIR
-  if (!python || !out || !isAbsolute(python) || !isAbsolute(out)) return unavailable
+  if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
   try {
-    const { stdout } = await run(python, ["-I", "-B", script, suite], {
-      env: { QA_OUTPUT_DIR: out },
-      maxBuffer: 8192, timeout: 20000, signal,
+    const {stdout} = await run(python, ["-I", "-B", script], {
+      cwd, env:{ QA_OUTPUT_DIR:out }, signal, timeout:20000, maxBuffer:8192,
     })
-    const result = JSON.parse(stdout)
-    const count = suite === "spacing" ? 6 : 8
-    if (result.suite !== suite || result.synthetic !== true || result.total !== count ||
-        typeof result.job !== "string" || !/^[a-f0-9]{32}$/.test(result.job) ||
-        !Number.isInteger(result.violations) || result.violations < 0 || result.violations > count ||
-        !Array.isArray(result.mismatches) || result.mismatches.length > count ||
-        result.status !== (result.mismatches.length ? "MISMATCH" : "MATCH")) return unavailable
-    return {
-      suite, synthetic: true, job: result.job as string, total: count,
-      violations: result.violations as number, mismatches: result.mismatches.length as number,
-      status: result.status as "MATCH" | "MISMATCH",
+    const r = JSON.parse(stdout)
+    if (r.status === "NEEDS_REVIEW" && Number.isInteger(r.line) && r.line >= 0 &&
+        typeof r.error === "string" && /^[A-Z_]{1,32}$/.test(r.error)) {
+      return {status:"NEEDS_REVIEW", error:r.error as string, line:r.line as number} as const
     }
-  } catch {
-    return unavailable
-  }
+    if (r.status !== "GENERATED" || typeof r.job !== "string" || !/^[a-f0-9]{32}$/.test(r.job) ||
+      !Number.isInteger(r.rules) || r.rules<1 || r.rules>200 || r.good!==4*r.rules || r.bad!==2*r.rules) return unavailable
+    return {status:"GENERATED",job:r.job as string,rules:r.rules as number, good:r.good as number,bad:r.bad as number} as const
+  } catch { return unavailable }
 }
 
 const plugin: AgentPlugin = {
-  name: "qa-pattern",
-  manifest: { capabilities: ["tools", "commands"] },
-  async setup(api, ctx) {
-    await legacy.setup?.(api, ctx)
+  name:"qa-pattern", manifest:{capabilities:["tools","commands"]},
+  setup(api,ctx) {
+    const root = ctx.workspaceInfo?.rootPath || ctx.cwd
     api.registerTool(createTool({
-      name: "qa_drc_demo",
-      description: "Write synthetic GDS locally, read it back and run KLayout space or derived width checks. No PDK input. MATCH includes expected violations.",
-      inputSchema: {
-        type: "object", additionalProperties: false,
-        properties: { suite: { type: "string", enum: ["spacing", "boolean"] } },
-        required: ["suite"],
-      },
-      async execute(input: unknown, context) {
-        if (!input || typeof input !== "object" || Array.isArray(input) ||
-            !Object.hasOwn(input, "suite") || Object.keys(input).length !== 1) return invalid
-        return demo((input as { suite: unknown }).suite, context.signal)
+      name:"qa_generate_gds",
+      description:"Generate Good and Bad cells from the local workspace rules.md via rule.json and pattern.json. Never send raw rule text. Report unsupported lines for human review. No DRC.",
+      inputSchema:{type:"object",properties:{},additionalProperties:false},
+      async execute(input:unknown,context) {
+        if (!input || typeof input!=="object" || Array.isArray(input) || Object.keys(input).length) return {status:"INVALID_INPUT"}
+        return generate(root || context.cwd,context.signal)
       },
     }))
     api.registerCommand({
-      name: "qa-demo",
-      description: "合成 GDS 与 KLayout 验证。用法 /qa-demo spacing 或 /qa-demo boolean",
+      name:"qa-gds",description:"将工作区 rules.md 转成 Good / Bad Pattern 和 GDS",
       async handler(input) {
-        const result = await demo(input.trim())
-        if ("error" in result) return result.error === "USE_SPACING_OR_BOOLEAN"
-          ? "用法 /qa-demo spacing 或 /qa-demo boolean"
-          : "INCONCLUSIVE · 请检查本地 QA_PYTHON、KLayout 和 QA_OUTPUT_DIR。"
-        return [
-          `合成规则 ${result.suite} · ${result.status}`,
-          `共 ${result.total} 例，实际违规 ${result.violations} 例，与预期不符 ${result.mismatches} 例。`,
-          `本地任务 ${result.job}`,
-        ].join("\n")
+        if (input.trim()) return "请在工作区保存 rules.md，然后输入 /qa-gds，无需参数。"
+        const result=await generate(root)
+        if (result.status==="NEEDS_REVIEW") return "rules.md "+(result.line?"第 "+result.line+" 行 ":"")+result.error+"，未生成文件。"
+        if (result.status!=="GENERATED") return "生成失败，请检查工作区、QA_PYTHON、KLayout 和 QA_OUTPUT_DIR。"
+        return [result.rules+" 条规则 · Good "+result.good+" · Bad "+result.bad,
+          "rule.json → pattern.json → pattern.gds","本地任务 "+result.job].join("\n")
       },
     })
   },

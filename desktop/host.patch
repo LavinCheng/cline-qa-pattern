@@ -1,0 +1,163 @@
+diff --git a/apps/examples/desktop-app/sidecar/commands.ts b/apps/examples/desktop-app/sidecar/commands.ts
+index 852de8b6ec..c6d3147715 100644
+--- a/apps/examples/desktop-app/sidecar/commands.ts
++++ b/apps/examples/desktop-app/sidecar/commands.ts
+@@ -1,3 +1,4 @@
++import { runQaPattern } from "./qa-pattern";
+ import { execFile, spawn } from "node:child_process";
+ import { randomUUID } from "node:crypto";
+ import {
+@@ -3759,6 +3760,19 @@ export async function handleCommand(
+ 	}
+ 
+ 	// ── User instruction configs ──────────────────────────────────────
++	if (command === "qa_pattern_run") {
++		if (!options?.connection?.data?.canApproveTools || explicitEnvironment || args?.sessionId) {
++			throw new Error("Local Desktop required");
++		}
++		const cwd = ctx.localWorkspaceRoot;
++		if (!isWorkspaceTrusted(cwd)) return { error: "UNTRUSTED" };
++		const entry = join(cwd, ".cline", "plugins", "qa-pattern", "index.ts");
++		const settings = await listHubSettings(ctx, cwd);
++		if (!settings.plugins.some(p => p.path === entry && p.enabled !== false && p.name === "cline-qa-pattern")) {
++			return { error: "UNAVAILABLE" };
++		}
++		return runQaPattern(cwd, entry, args);
++	}
+ 	if (command === "list_user_instruction_configs") {
+ 		// The composer passes the session's workspace so the slash menu lists
+ 		// the skills and workflows that will actually expand there.
+diff --git a/apps/examples/desktop-app/webview/components/agent-sidebar.test.tsx b/apps/examples/desktop-app/webview/components/agent-sidebar.test.tsx
+index ce4764c75a..d9f99cb4b5 100644
+--- a/apps/examples/desktop-app/webview/components/agent-sidebar.test.tsx
++++ b/apps/examples/desktop-app/webview/components/agent-sidebar.test.tsx
+@@ -1201,7 +1201,7 @@ describe("AgentSidebar session organization", () => {
+ 		expect(onNavigateForward).toHaveBeenCalledOnce();
+ 	});
+ 
+-	it("stacks New, Schedule, and Customize as full-width rows below the logo", async () => {
++	it("stacks New, QA Pattern, Schedule, and Customize as full-width rows below the logo", async () => {
+ 		const onHome = vi.fn();
+ 		const onSettingsSectionChange = vi.fn();
+ 		await act(async () => {
+@@ -1235,6 +1235,7 @@ describe("AgentSidebar session organization", () => {
+ 		];
+ 		expect(rows.map((row) => row.textContent)).toEqual([
+ 			"Session",
++			"QA Pattern",
+ 			"Schedule",
+ 			"Customize",
+ 		]);
+@@ -1245,6 +1246,8 @@ describe("AgentSidebar session organization", () => {
+ 
+ 		await click(buttonWithText("Session", actionsNav as ParentNode));
+ 		expect(onHome).toHaveBeenCalledOnce();
++		await click(buttonWithText("QA Pattern", actionsNav as ParentNode));
++		expect(onSettingsSectionChange).toHaveBeenCalledWith("QA Pattern");
+ 		await click(buttonWithText("Schedule", actionsNav as ParentNode));
+ 		expect(onSettingsSectionChange).toHaveBeenCalledWith("Schedules");
+ 		await click(buttonWithText("Customize", actionsNav as ParentNode));
+diff --git a/apps/examples/desktop-app/webview/components/agent-sidebar.tsx b/apps/examples/desktop-app/webview/components/agent-sidebar.tsx
+index d7270d8adc..3854d8353f 100644
+--- a/apps/examples/desktop-app/webview/components/agent-sidebar.tsx
++++ b/apps/examples/desktop-app/webview/components/agent-sidebar.tsx
+@@ -22,6 +22,7 @@ import {
+ 	Import,
+ 	Info,
+ 	Keyboard,
++	Layers3,
+ 	Loader2,
+ 	Mic,
+ 	Network,
+@@ -170,6 +171,7 @@ const SETTINGS_SECTION_ICONS = {
+ 	Keybindings: Keyboard,
+ 	Channels: Radio,
+ 	Schedules: Clock3,
++	"QA Pattern": Layers3,
+ 	Import: Import,
+ 	Remote: Network,
+ 	Account: CircleUserRound,
+@@ -307,7 +309,7 @@ function SettingsSectionNavigation({
+ 			    The collapsed sidebar has no action rows and keeps them
+ 			    reachable. */}
+ 			{SETTINGS_SECTIONS.filter(
+-				(section) => collapsed || section !== "Schedules",
++				(section) => collapsed || (section !== "Schedules" && section !== "QA Pattern"),
+ 			).map((section) => {
+ 				if (collapsed || !isProviderSection(section)) {
+ 					return renderSectionButton(section);
+@@ -1013,6 +1015,17 @@ export function AgentSidebar({
+ 							<Plus className="size-4 shrink-0" />
+ 							<span className="truncate">Session</span>
+ 						</Button>
++						<Button
++							aria-current={view === "settings" && settingsSection === "QA Pattern" ? "page" : undefined}
++							className={cn(view === "settings" && settingsSection === "QA Pattern" && "bg-surface-hover text-sidebar-foreground")}
++							onClick={() => openSettingsSection("QA Pattern")}
++							title="QA Pattern"
++							type="button"
++							variant="sidebarItem"
++						>
++							<Layers3 className="size-4 shrink-0" />
++							<span className="truncate">QA Pattern</span>
++						</Button>
+ 						<Button
+ 							aria-label="Schedule"
+ 							className={cn(
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/sections.ts b/apps/examples/desktop-app/webview/components/views/settings/sections.ts
+index e2731346c6..2935e68cbf 100644
+--- a/apps/examples/desktop-app/webview/components/views/settings/sections.ts
++++ b/apps/examples/desktop-app/webview/components/views/settings/sections.ts
+@@ -18,6 +18,7 @@ const ALL_SETTINGS_SECTIONS = [
+ 	"Keybindings",
+ 	"Channels",
+ 	"Schedules",
++	"QA Pattern",
+ 	"Import",
+ 	"Remote",
+ 	"Debug",
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx b/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
+index 0799f14c4b..79e4ab168a 100644
+--- a/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
++++ b/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
+@@ -70,6 +70,7 @@ import { AboutContent } from "./about-view";
+ import { AccountView } from "./account-view";
+ import { AddProviderContent, type AddProviderPayload } from "./add-provider";
+ import { ChannelsContent } from "./channels-view";
++import { QaPatternView } from "../qa-pattern/view";
+ import { CustomizeView } from "./customize-view";
+ import { DebugContent } from "./debug-view";
+ import { HubPanel } from "./hub-panel";
+@@ -662,6 +663,8 @@ export function SettingsView({
+ 			<MarketplaceExplorerView initialTypeFilter={marketplaceInitialFilter} />
+ 		) : activeNav === "Channels" ? (
+ 			<ChannelsContent />
++		) : activeNav === "QA Pattern" ? (
++			<QaPatternView />
+ 		) : activeNav === "Schedules" ? (
+ 			<RoutineSchedulesContent onOpenSession={onOpenSession} />
+ 		) : activeNav === "Import" ? (
+diff --git a/apps/examples/desktop-app/webview/hooks/chat-session/constants.ts b/apps/examples/desktop-app/webview/hooks/chat-session/constants.ts
+index b722004ddc..00d46d47c8 100644
+--- a/apps/examples/desktop-app/webview/hooks/chat-session/constants.ts
++++ b/apps/examples/desktop-app/webview/hooks/chat-session/constants.ts
+@@ -93,13 +93,17 @@ export function getInitialChatConfig(
+ 		: undefined;
+ 	const rememberedModelForDefaultProvider =
+ 		selection.lastModelByProvider[DEFAULT_CHAT_CONFIG.provider];
+-	const provider = rememberedProvider || DEFAULT_CHAT_CONFIG.provider;
++	// Optional local QA build. Never replace an explicit provider or cloud selection.
++	const useLuna = process.env.NEXT_PUBLIC_QA_LUNA_DEFAULT === "1" &&
++		environmentId === LOCAL_WORKSPACE_ENVIRONMENT_ID && !rememberedProvider &&
++		!rememberedModelForDefaultProvider;
++	const provider = rememberedProvider || (useLuna ? "openai-codex-cli" : DEFAULT_CHAT_CONFIG.provider);
+ 	const model =
+ 		rememberedModelForProvider ||
+ 		(provider === DEFAULT_CHAT_CONFIG.provider
+ 			? rememberedModelForDefaultProvider
+ 			: undefined) ||
+-		(liveDefaultModelId ?? DEFAULT_CHAT_CONFIG.model);
++		(useLuna ? "gpt-6-luna" : (liveDefaultModelId ?? DEFAULT_CHAT_CONFIG.model));
+ 
+ 	const local: ChatSessionConfig = {
+ 		...DEFAULT_CHAT_CONFIG,

@@ -1,4 +1,6 @@
-# 本地运行与验证记录
+# 历史 V2 运行记录
+
+> 旧版固定样例及检查流程已退出当前插件入口。请按[新版安装与生成步骤](../desktop/README.md)操作。
 
 2026-12-28 在 Apple Silicon Mac 上完成。所有路径以含 cline 和 cline-qa-pattern 的 work 目录为起点。文中 logs 为本机证据，仓库只收录合成样例和可复用脚本。
 

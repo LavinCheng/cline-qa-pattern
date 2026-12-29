@@ -1,8 +1,24 @@
 # QA Pattern · Cline 原生插件
 
-V2 以 [index.ts](index.ts) 为包入口，支持从固定合成规则生成 GDS、回读并执行 KLayout 间距和布尔派生层宽度检查。参阅 [V2 技术设计](docs/qa-pattern-v2.md) 和 [本地运行与测试](docs/local-verification.md)。[原始方案](docs/pdk-qa-architecture.md) 保留更广的 PDK 验证范围。
+从工作区的 [rules.md 示例](examples/rules.md) 生成 Good / Bad 版图。Cline 命令为 `/qa-gds`，原生工具为 `qa_generate_gds`，两者均不接受参数。Desktop 左侧 QA Pattern 提供相同的生成入口和按规则并排预览。[安装与使用](desktop/README.md)
 
-在已配置的测试工作区输入 `/qa-demo spacing` 或 `/qa-demo boolean`。模型也可以调用 `qa_drc_demo`。原始 GDS 和标记保存在本地任务目录。
+```text
+rules.md  →  rule.json  →  pattern.json  →  pattern.gds
+```
+
+本地引擎按明确语法解析每条规则，按网格生成 X / Y 两个方向的边界用例。每条规则生成 4 个 Good 和 2 个 Bad，所有用例以独立 Cell 写入同一份 GDS。Good / Bad 代表预期。当前入口不调用 DRC，也不生成报告。
+
+### 最小输入
+
+```markdown
+# QA Patterns
+Grid: 1 nm
+
+- R01: A 最小宽度 ≥ 12 nm
+- R02: (A AND B) NOT C 最小间距 ≥ 10 nm
+```
+
+使用脱敏层别名和规则编号。代码不会自动清除工艺值，不能将真实规范交给外部模型。当前不支持任意手册文法。无法解释的规则会中止整批生成并返回行号。完整支持范围见[规则格式](desktop/README.md#规则格式)。
 
 ## 后续开发方案（设计阶段）
 
@@ -10,7 +26,9 @@ V2 以 [index.ts](index.ts) 为包入口，支持从固定合成规则生成 GDS
 2. [复杂布尔规则](docs/boolean-rules.md) — 区分派生图层与适用条件，构造 Good / Bad 对照并逐边检查。
 3. [工程师反馈记忆](docs/engineer-feedback.md) — 处理改图、个人偏好、版本冲突和团队审核。
 
-## 合成样例
+## 历史 V2 合成样例
+
+以下是旧演示的归档产物，当前入口不使用这些固定套件。[旧版设计](docs/qa-pattern-v2.md) 和[历史运行记录](docs/local-verification.md) 仅供追溯。
 
 下列样例仅使用虚构图层和网格。每组有两个刻意构造的违规，用来检查漏报。
 
