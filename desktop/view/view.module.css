@@ -313,3 +313,22 @@
 		padding: 0 9px;
 	}
 }
+.selectors {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.selectors select {
+	background: var(--muted);
+	border-radius: 6px;
+	padding: 6px 8px;
+	font-size: 13px;
+	color: var(--foreground);
+}
+.diagram .facts {
+	flex-direction: column;
+	font-size: 12px;
+	gap: 3px;
+	color: #bcd1e5;
+	margin-top: 9px;
+}

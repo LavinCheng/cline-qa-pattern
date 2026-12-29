@@ -45,11 +45,14 @@ const ruleDoc = z.object({
 			z.object({
 				id: label,
 				sourceLine: z.number().int().positive().max(262144),
-				layers: z.array(alias).min(1).max(3),
-				measure: z.enum(["width", "spacing", "enclosure"]),
-				op: z.enum([">=", ">"]),
-				limitNm: integer,
-				firstGoodNm: integer,
+				layers: z.array(alias).min(1).max(10),
+				measure: z.enum(["width", "spacing", "enclosure", "via_enclosure"]),
+				op: z.enum([">=", ">"]).optional(),
+				limitNm: integer.optional(),
+				firstGoodNm: integer.optional(),
+				interpretation: z
+					.enum(["checked_prediction", "reviewed_profile"])
+					.optional(),
 			}),
 		)
 		.min(1)
@@ -64,6 +67,22 @@ const patternDoc = z.object({
 				axis: z.enum(["X", "Y"]),
 				intent: z.enum(["GOOD", "BAD"]),
 				targetNm: coord,
+				level: z.number().int().min(1).max(5).optional(),
+				scenario: z
+					.string()
+					.regex(/^[A-Z_0-9]{1,12}$/)
+					.optional(),
+				ruler: z.tuple([coord, coord, coord, coord]).optional(),
+				branchNm: coord.optional(),
+				observed: z
+					.object({
+						widthNm: integer,
+						shortBranch: z.boolean(),
+						endApplies: z.boolean(),
+						causes: z.array(z.enum(["base", "adjacent", "end"])).max(3),
+						meetsAdvice: z.boolean(),
+					})
+					.optional(),
 				boxes: z
 					.array(z.tuple([alias, coord, coord, coord, coord]))
 					.min(1)
@@ -117,7 +136,39 @@ async function readBatch(root: string, job: string) {
 		throw Error("Missing batch");
 	const doc = ruleDoc.parse(await small(join(dir, "rule.json")));
 	const { cases } = patternDoc.parse(await small(join(dir, "pattern.json")));
-	if (
+	if (doc.rules[0].measure === "via_enclosure") {
+		const r = doc.rules[0];
+		const seen = new Set<string>();
+		if (
+			doc.rules.length !== 1 ||
+			r.id !== "Vn.3" ||
+			r.layers.length !== 10 ||
+			cases.length !== 280 ||
+			cases.some((c) => {
+				const key = [c.level, c.scenario, c.axis, c.intent].join("_");
+				if (
+					!c.level ||
+					!c.scenario ||
+					!c.observed ||
+					!c.ruler ||
+					c.ruleId !== r.id ||
+					seen.has(key) ||
+					c.cell !== "V" + key ||
+					!c.boxes.every(
+						([layer]) => layer === "V" + c.level || layer === "M" + c.level,
+					) ||
+					(c.intent === "BAD") !== !!c.observed.causes.length
+				)
+					return true;
+				seen.add(key);
+				return false;
+			})
+		)
+			throw Error("Invalid via batch");
+	} else if (
+		doc.rules.some(
+			(r) => !r.limitNm || !r.op || !r.firstGoodNm || r.layers.length > 3,
+		) ||
 		cases.length !== doc.rules.length * 6 ||
 		cases.some((c, i) => c.ruleId !== doc.rules[Math.floor(i / 6)].id)
 	)

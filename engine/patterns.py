@@ -6,10 +6,17 @@ import re
 import shutil
 import stat
 import uuid
+import sys
 from decimal import Decimal
 from pathlib import Path
 
 import klayout.db as db
+
+if __package__:
+    from . import via
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import via
 
 ALIAS = r"[A-Za-z][A-Za-z0-9_]{0,15}"
 TERM = rf"(?:{ALIAS}|\(\s*{ALIAS}\s*(?:\bAND\b|∩|&)\s*{ALIAS}\s*\)\s*(?:NOT\b|[-−])\s*{ALIAS})"
@@ -62,7 +69,11 @@ def parse_one(text, line, rid, grid):
                 geometry="difference_of_intersection" if len(layers)==3 else "direct", firstGoodNm=first)
 
 
-def parse(source):
+def parse(source, bindings=None):
+    if source.lstrip().startswith("# GF180MCU Vn.3"):
+        return via.compile_rule(source, bindings, RuleError)
+    if bindings is not None:
+        raise RuleError("VIA_HEADER")
     grid, rules, seen, header = 1, [], set(), False
     for line, raw in enumerate(source.splitlines(), 1):
         text = raw.strip()
@@ -134,6 +145,8 @@ def construct(rule, n):
 
 
 def plan(doc):
+    if doc.get("version")==2:
+        return via.plan_rule(doc)
     cases = []
     for rule in doc["rules"]:
         first, grid = rule["firstGoodNm"], doc["gridNm"]
@@ -159,7 +172,7 @@ def write_gds(pattern, path):
     layout.write(str(path))
 
 
-def generate(work, out):
+def generate(work, out, bindings=None):
     try:
         with os.fdopen(os.open(work/"rules.md",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
@@ -170,7 +183,7 @@ def generate(work, out):
     if len(raw)>262144:
         raise RuleError("BAD_FILE")
     try:
-        doc = parse(raw.decode("utf-8-sig"))
+        doc = parse(raw.decode("utf-8-sig"), bindings)
     except UnicodeError:
         raise RuleError("BAD_FILE") from None
     doc["sourceSha256"]=hashlib.sha256(raw).hexdigest()
@@ -183,15 +196,21 @@ def generate(work, out):
         plan_doc = plan(json.loads(rules.read_text()))
         patterns.write_text(json.dumps(plan_doc,indent=2))
         write_gds(json.loads(patterns.read_text()),temp/"pattern.gds")
+        if doc["version"]==2:
+            audited=json.loads(patterns.read_text())
+            via.verify(json.loads(rules.read_text()),audited,temp/"pattern.gds",RuleError)
+            patterns.write_text(json.dumps(audited,indent=2))
         temp.rename(out/job)
     except BaseException:
         shutil.rmtree(temp,ignore_errors=True)
         raise
-    return dict(status="GENERATED",job=job,rules=len(doc["rules"]),good=len(doc["rules"])*4,bad=len(doc["rules"])*2)
+    good=sum(c["intent"]=="GOOD" for c in plan_doc["cases"])
+    return dict(status="GENERATED",job=job,rules=len(doc["rules"]),good=good,
+                bad=len(plan_doc["cases"])-good,profile="vn3" if doc["version"]==2 else "standard")
 
 
 if __name__=="__main__":
     try:
-        print(json.dumps(generate(Path.cwd(),Path(os.environ["QA_OUTPUT_DIR"]))))
+        print(json.dumps(generate(Path.cwd(),Path(os.environ["QA_OUTPUT_DIR"]),json.loads(sys.argv[1]) if len(sys.argv)>1 else None)))
     except RuleError as error:
         print(json.dumps(dict(status="NEEDS_REVIEW",error=error.code,line=error.line)))

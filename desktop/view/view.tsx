@@ -14,11 +14,12 @@ import s from "./view.module.css";
 type Rule = {
 	id: string;
 	sourceLine: number;
-	measure: "width" | "spacing" | "enclosure";
+	measure: "width" | "spacing" | "enclosure" | "via_enclosure";
 	layers: string[];
-	limitNm: number;
-	firstGoodNm: number;
-	op: string;
+	limitNm?: number;
+	interpretation?: string;
+	firstGoodNm?: number;
+	op?: string;
 };
 type Cell = {
 	cell: string;
@@ -26,12 +27,54 @@ type Cell = {
 	intent: "GOOD" | "BAD";
 	axis: string;
 	targetNm: number;
+	level?: number;
+	scenario?: string;
+	ruler?: [number, number, number, number];
+	branchNm?: number;
+	observed?: {
+		widthNm: number;
+		shortBranch: boolean;
+		endApplies: boolean;
+		causes: string[];
+		meetsAdvice: boolean;
+	};
 	boxes: [string, number, number, number, number][];
 };
 type Batch = { job: string; gridNm: number; rules: Rule[]; cases: Cell[] };
-const titles = { spacing: "间距", width: "宽度", enclosure: "包围距离" };
+const scenarios: Record<string, string> = {
+	BASE: "基础包围",
+	ADJ_TIP: "相邻边 · 前端",
+	ADJ_BACK: "相邻边 · 后端",
+	TRIGGER: "40 nm 触发边界",
+	ABOVE: "超过触发值",
+	CORNER: "相邻边 · 转角",
+	OPPOSITE: "两侧同时触发",
+	WIDTH: "340 nm 线宽边界",
+	WIDE: "宽线对照",
+	NARROW: "窄线端部",
+	T275: "短支路 · 275 nm",
+	T280: "支路边界 · 280 nm",
+	T285: "长支路 · 285 nm",
+	ADVICE: "120 nm 建议值",
+};
+const reasons: Record<string, string> = {
+	base: "基础包围",
+	adjacent: "相邻边",
+	end: "线端",
+};
+const titles = {
+	via_enclosure: "分层包围",
+	spacing: "间距",
+	width: "宽度",
+	enclosure: "包围距离",
+};
 const palette = ["#63c7ff", "#c0a6ff", "#ffbc6a"];
 const errors: Record<string, string> = {
+	VIA_HEADER: "请核实 Vn.3 标题、网格与孔尺寸。",
+	VIA_MISSING: "缺少 Vn.3 条款或脚注。",
+	VIA_UNREVIEWED: "规则已变更，需要工程师重新核对。",
+	VIA_EVIDENCE: "条款编号无效或重复。",
+	VIA_GEOMETRY: "回读与设计预期不符，已停止发布。",
 	UNTRUSTED: "请在 Cline 中打开并信任提供 rules.md 的本地工作区。",
 	UNAVAILABLE: "请启用工作区插件 cline-qa-pattern 后重试。",
 	BAD_FILE: "请将 UTF-8 格式的 rules.md 放在工作区根目录，最大 256 KiB。",
@@ -53,6 +96,7 @@ const errors: Record<string, string> = {
 	ENGINE: "请检查 QA_PYTHON、KLayout 和插件版本。",
 };
 function expression(rule: Rule) {
+	if (rule.measure === "via_enclosure") return "Vn.3 · 金属对通孔的条件包围";
 	const [a, b, c] = rule.layers;
 	const layer = c ? "(" + a + " ∩ " + b + ") − " + c : b ? a + " 包围 " + b : a;
 	return (
@@ -86,8 +130,8 @@ function Diagram({
 	const y = (n: number) => 125 - scale * (n - (minY + maxY) / 2);
 	const good = cell.intent === "GOOD";
 	const v = cell.axis === "Y";
-	const offset = rule.measure === "spacing" ? rule.firstGoodNm * 2 : 0;
-	const mid = rule.firstGoodNm * (rule.measure === "enclosure" ? 3 : 2);
+	const offset = rule.measure === "spacing" ? (rule.firstGoodNm ?? 0) * 2 : 0;
+	const mid = (rule.firstGoodNm ?? 0) * (rule.measure === "enclosure" ? 3 : 2);
 	const start = offset + cell.targetNm / 2;
 	const dx = x(v ? mid : start),
 		dy = y(v ? start : mid);
@@ -108,7 +152,10 @@ function Diagram({
 				</defs>
 				<rect width="320" height="250" fill={"url(#" + id + ")"} />
 				{cell.boxes.map(([name, l, b, r, t]) => {
-					const color = palette[rule.layers.indexOf(name)];
+					const color =
+						rule.measure === "via_enclosure"
+							? palette[name.startsWith("M") ? 0 : 1]
+							: palette[rule.layers.indexOf(name)];
 					return hidden.includes(name) ? null : (
 						<rect
 							key={name + l + "," + b}
@@ -122,17 +169,47 @@ function Diagram({
 						/>
 					);
 				})}
-				<g
-					transform={
-						"translate(" + dx + " " + dy + ") rotate(" + (v ? 90 : 0) + ")"
-					}
-					stroke="white"
-					strokeWidth="1.6"
-				>
-					<path d={"M" + -half + " -6v12m0 -6h" + half * 2 + "m0 -6v12"} />
-				</g>
+				{cell.ruler ? (
+					<line
+						x1={x(cell.ruler[0])}
+						y1={y(cell.ruler[1])}
+						x2={x(cell.ruler[2])}
+						y2={y(cell.ruler[3])}
+						stroke="white"
+						strokeWidth={3}
+						strokeLinecap="round"
+					/>
+				) : (
+					<g
+						transform={
+							"translate(" + dx + " " + dy + ") rotate(" + (v ? 90 : 0) + ")"
+						}
+						stroke="white"
+						strokeWidth="1.6"
+					>
+						<path d={"M" + -half + " -6v12m0 -6h" + half * 2 + "m0 -6v12"} />
+					</g>
+				)}
 			</svg>
 			<code>{cell.cell}</code>
+			{cell.observed && (
+				<div className={s.facts}>
+					<span>
+						线宽 {cell.observed.widthNm} nm ·{" "}
+						{cell.observed.shortBranch
+							? "短支路豁免线端"
+							: cell.observed.endApplies
+								? "适用线端"
+								: "宽线"}
+					</span>
+					<span>
+						{cell.observed.causes.length
+							? "未满足 " +
+								cell.observed.causes.map((k) => reasons[k]).join(" + ")
+							: "满足强制项"}
+					</span>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -140,6 +217,8 @@ export function QaPatternView() {
 	const [batch, setBatch] = useState<Batch>();
 	const [selected, setSelected] = useState(0);
 	const [axis, setAxis] = useState("X");
+	const [level, setLevel] = useState(1);
+	const [scenario, setScenario] = useState("T275");
 	const [plus, setPlus] = useState(false);
 	const [hidden, hide] = useState<string[]>([]);
 	const [busy, setBusy] = useState("");
@@ -184,10 +263,16 @@ export function QaPatternView() {
 		}
 	}
 	const rule = batch?.rules[selected];
+	const via = rule?.measure === "via_enclosure";
 	const rows =
-		batch?.cases.filter((c) => c.ruleId === rule?.id && c.axis === axis) ?? [];
+		batch?.cases.filter(
+			(c) =>
+				c.ruleId === rule?.id &&
+				c.axis === axis &&
+				(!via || (c.level === level && c.scenario === scenario)),
+		) ?? [];
 	const pair = [
-		rows.filter((c) => c.intent === "GOOD")[plus ? 1 : 0],
+		rows.filter((c) => c.intent === "GOOD")[!via && plus ? 1 : 0],
 		rows.find((c) => c.intent === "BAD"),
 	].filter((c): c is Cell => !!c);
 	const scale = Math.min(
@@ -299,7 +384,8 @@ export function QaPatternView() {
 										>
 											<b>{r.id}</b>
 											<small>
-												{titles[r.measure]} · {r.limitNm} nm
+												{titles[r.measure]}{" "}
+												{r.limitNm ? r.limitNm + " nm" : " · 5 层"}
 											</small>
 										</button>
 									))}
@@ -307,7 +393,13 @@ export function QaPatternView() {
 								<div className={s.workspace}>
 									<div className={s.bar}>
 										<b>{expression(rule)}</b>
-										<small>第 {rule.sourceLine} 行</small>
+										<small>
+											{via
+												? rule.interpretation === "checked_prediction"
+													? "条款映射已复核"
+													: "已核对模板"
+												: "第 " + rule.sourceLine + " 行"}
+										</small>
 									</div>
 									<div className={s.bar}>
 										<div className={s.tabs}>
@@ -322,42 +414,76 @@ export function QaPatternView() {
 												</button>
 											))}
 										</div>
-										<div className={s.tabs}>
-											<button
-												type="button"
-												aria-pressed={!plus}
-												onClick={() => setPlus(false)}
-											>
-												首个合法值
-											</button>
-											<button
-												type="button"
-												aria-pressed={plus}
-												onClick={() => setPlus(true)}
-											>
-												再加一格
-											</button>
-										</div>
+										{via ? (
+											<div className={s.selectors}>
+												<select
+													aria-label="通孔层级"
+													value={level}
+													onChange={(e) => {
+														hide([]);
+														setLevel(Number(e.target.value));
+													}}
+												>
+													{[1, 2, 3, 4, 5].map((n) => (
+														<option key={n} value={n}>
+															M{n} / V{n}
+														</option>
+													))}
+												</select>
+												<select
+													aria-label="覆盖场景"
+													value={scenario}
+													onChange={(e) => setScenario(e.target.value)}
+												>
+													{Object.entries(scenarios).map(([k, v]) => (
+														<option value={k} key={k}>
+															{v}
+														</option>
+													))}
+												</select>
+											</div>
+										) : (
+											<div className={s.tabs}>
+												<button
+													type="button"
+													aria-pressed={!plus}
+													onClick={() => setPlus(false)}
+												>
+													首个合法值
+												</button>
+												<button
+													type="button"
+													aria-pressed={plus}
+													onClick={() => setPlus(true)}
+												>
+													再加一格
+												</button>
+											</div>
+										)}
 									</div>
 									<div className={s.stage}>
 										<div className={s.legend}>
-											{rule.layers.map((l, i) => (
-												<button
-													type="button"
-													key={l}
-													aria-pressed={!hidden.includes(l)}
-													onClick={() =>
-														hide((prev) =>
-															prev.includes(l)
-																? prev.filter((x) => x !== l)
-																: [...prev, l],
-														)
-													}
-												>
-													<i style={{ background: palette[i] }} />
-													{l}
-												</button>
-											))}
+											{rule.layers
+												.filter(
+													(l) => !via || l === "M" + level || l === "V" + level,
+												)
+												.map((l, i) => (
+													<button
+														type="button"
+														key={l}
+														aria-pressed={!hidden.includes(l)}
+														onClick={() =>
+															hide((prev) =>
+																prev.includes(l)
+																	? prev.filter((x) => x !== l)
+																	: [...prev, l],
+															)
+														}
+													>
+														<i style={{ background: palette[i] }} />
+														{l}
+													</button>
+												))}
 										</div>
 										<div className={s.pair}>
 											{pair.map((c) => (
@@ -371,6 +497,15 @@ export function QaPatternView() {
 											))}
 										</div>
 									</div>
+									{via && (
+										<p>
+											{scenario === "ADVICE"
+												? "120 nm 仅为电阻波动建议值，不决定 Good / Bad。"
+												: scenario === "T275"
+													? "短支路只豁免线端。Bad 仍未满足相邻边包围要求。"
+													: "260 nm 孔的窄线会同时触发相邻边条件，不能单独归因于线端。"}
+										</p>
+									)}
 									<p>白线表示构造尺寸。Good / Bad 是按规则设计的预期分组。</p>
 								</div>
 							</div>

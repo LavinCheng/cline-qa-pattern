@@ -19,6 +19,8 @@
 
 ## 规则格式
 
+单条复杂规则的专用格式、弱模型评测和限制见 [Vn.3](../docs/vn3.md)。下面的语法用于常规规则。
+
 - UTF-8，最多 256 KiB、200 条规则，每行最多 1024 个字符。可用 Markdown 列表、单行或 ID 与 Rule 两列表格。标题用于章节名，规则正文独占一行。ID 以英文字母起始，其后可用字母、数字、下划线、点和短横线，总长不超过 16。列表省略 ID 时按行号编号。
 - 层别名以字母起始，后接字母、数字或下划线，总长不超过 16。映射按本批别名排序，从 GDS 1/0 开始。未使用实际工艺层号。
 - 允许 A 最小宽度、A 最小间距、A 对 B 的最小包围距离，以及 (A AND B) NOT C 的宽度或间距。英语可写 `width(A) >= 10 nm` 或 `The minimum spacing between regions of (A AND B) NOT C shall be 10 nm.`。
@@ -35,7 +37,7 @@ python3 -m venv .cline-qa-local/venv
 .cline-qa-local/venv/bin/python -m pip install -r cline-qa-pattern/requirements.txt
 mkdir -p .cline-qa-local/{logs,state,artifacts,demo/.cline/plugins/qa-pattern/engine}
 cp cline-qa-pattern/{index.ts,package.json} .cline-qa-local/demo/.cline/plugins/qa-pattern/
-cp cline-qa-pattern/engine/patterns.py .cline-qa-local/demo/.cline/plugins/qa-pattern/engine/
+cp cline-qa-pattern/engine/{patterns,via}.py .cline-qa-local/demo/.cline/plugins/qa-pattern/engine/
 cp -n cline-qa-pattern/examples/rules.md .cline-qa-local/demo/
 mkdir -p cline-qa-pattern/node_modules/@cline
 ln -s ../../../cline/sdk/packages/core cline-qa-pattern/node_modules/@cline/core

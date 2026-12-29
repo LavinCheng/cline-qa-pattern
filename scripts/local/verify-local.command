@@ -8,8 +8,9 @@ export QA_PYTHON="$qa_dir/venv/bin/python" QA_OUTPUT_DIR="$qa_dir/artifacts"
 export PATH="$qa_dir/bin:$PATH"
 "$QA_PYTHON" -B -m unittest discover -s tests -p test_patterns.py -v
 ../cline/node_modules/.bin/tsc --noEmit --moduleResolution bundler --module esnext --target es2022 --strict --allowImportingTsExtensions --skipLibCheck --typeRoots ../cline/node_modules/@types --types node index.ts
+"$QA_PYTHON" -B -m unittest discover -s tests -p test_via.py -v
 bun tests/worker.mjs
-for item in index.ts package.json engine/patterns.py; do
+for item in index.ts package.json engine/patterns.py engine/via.py; do
   cmp "$item" "$qa_dir/demo/.cline/plugins/qa-pattern/$item"
 done
 CLINE_SESSION_BACKEND_MODE=local CLINE_TRUST_WORKSPACE=1 "$qa_dir/run-cli.command" config tools --json > "$qa_dir/logs/native-cli-tools.json"
