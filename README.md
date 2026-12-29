@@ -26,6 +26,8 @@ Grid: 1 nm
 
 ## 后续开发方案（设计阶段）
 
+[复杂规则通用引擎与内网扩展方案](docs/private-rule-generalization.md) — 公开环境开发通用算法，内网模型组合私有规则，通过独立盲测和工程师审核验证。
+
 1. [Word 规则解析](docs/word-rule-parsing.md) — 从 DOCX 提取证据，生成脱敏 Markdown，审核并冻结 Rule IR。
 2. [复杂布尔规则](docs/boolean-rules.md) — 区分派生图层与适用条件，构造 Good / Bad 对照并逐边检查。
 3. [工程师反馈记忆](docs/engineer-feedback.md) — 处理改图、个人偏好、版本冲突和团队审核。
