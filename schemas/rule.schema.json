@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frozen rule and source evidence",
+  "type": "object", "additionalProperties": false,
+  "required": ["version", "sourceSha256", "gridNm", "entry"],
+  "properties": {
+    "version": {"const": 1},
+    "sourceSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+    "gridNm": {"$ref": "#/$defs/nm"},
+    "entry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sourceLine", "endLine", "rule"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"},
+        "sourceLine": {"type": "integer", "minimum": 1},
+        "endLine": {"type": "integer", "minimum": 1},
+        "rule": {"$ref": "#/$defs/rule"}
+      }
+    }
+  },
+  "$defs": {
+    "nm": {"type": "integer", "minimum": 1, "maximum": 10000},
+    "layer": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,15}$"},
+    "bound": {"enum": [">=", ">"]},
+    "expr": {
+      "description": "Resolved physical layer or binary region operation. NOT denotes left minus right.",
+      "oneOf": [
+        {"$ref": "#/$defs/layer"},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["op", "left", "right"],
+          "properties": {
+            "op": {"enum": ["AND", "OR", "NOT", "XOR"]},
+            "left": {"$ref": "#/$defs/expr"},
+            "right": {"$ref": "#/$defs/expr"}
+          }
+        }
+      ]
+    },
+    "rule": {
+      "type": "object", "additionalProperties": false,
+      "required": ["measure", "expr", "inner", "op", "limitNm", "when", "tiers", "exceptInside"],
+      "properties": {
+        "measure": {"enum": ["spacing", "width", "enclosure"]},
+        "expr": {"$ref": "#/$defs/expr"},
+        "inner": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/layer"}]},
+        "op": {"$ref": "#/$defs/bound"},
+        "limitNm": {"$ref": "#/$defs/nm"},
+        "when": {
+          "type": "array", "maxItems": 2,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["metric", "op", "valueNm"],
+            "properties": {
+              "metric": {"enum": ["width", "prl"]},
+              "op": {"$ref": "#/$defs/bound"},
+              "valueNm": {"$ref": "#/$defs/nm"}
+            }
+          },
+          "allOf": [
+            {"contains": {"properties": {"metric": {"const": "width"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"properties": {"metric": {"const": "prl"}}}, "minContains": 0, "maxContains": 1}
+          ]
+        },
+        "tiers": {
+          "type": "array", "maxItems": 8, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["widthNm", "limitNm"],
+            "properties": {"widthNm": {"$ref": "#/$defs/nm"}, "limitNm": {"$ref": "#/$defs/nm"}}
+          }
+        },
+        "exceptInside": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/layer"}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"measure": {"const": "enclosure"}}},
+          "then": {"properties": {"expr": {"$ref": "#/$defs/layer"}, "inner": {"$ref": "#/$defs/layer"}}},
+          "else": {"properties": {"inner": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"measure": {"enum": ["width", "enclosure"]}}},
+          "then": {"properties": {"when": {"const": []}, "tiers": {"const": []}, "exceptInside": {"type": "null"}}}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Coverage targets and paired controls",
+  "type": "object", "additionalProperties": false,
+  "required": ["version", "gridNm", "goals", "controls"],
+  "properties": {
+    "version": {"const": 1},
+    "gridNm": {"$ref": "#/$defs/nm", "maximum": 10000},
+    "goals": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/goal"}},
+    "controls": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["kind", "a", "b"],
+        "properties": {
+          "kind": {"enum": ["boundary", "width", "prl", "tier", "exception_left", "exception_right"]},
+          "a": {"$ref": "#/$defs/key"}, "b": {"$ref": "#/$defs/key"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": {"type": "string", "pattern": "^G[0-9]{3}$"},
+    "nm": {"type": "integer", "minimum": 1},
+    "goal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "purpose", "widthNm", "prlNm", "limitNm", "targetNm", "intent", "marker"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"},
+        "purpose": {"enum": ["below", "at", "above", "both_inside", "one_inside", "prl_off", "width_off", "tier_before", "tier_after"]},
+        "widthNm": {"$ref": "#/$defs/nm"}, "prlNm": {"$ref": "#/$defs/nm"},
+        "limitNm": {"$ref": "#/$defs/nm", "maximum": 10000}, "targetNm": {"$ref": "#/$defs/nm"},
+        "intent": {"enum": ["GOOD", "BAD", "INACTIVE", "EXEMPT"]},
+        "marker": {"enum": ["none", "left", "right", "both"]}
+      },
+      "oneOf": [
+        {"properties": {"purpose": {"const": "below"}, "intent": {"const": "BAD"}, "marker": {"const": "none"}}},
+        {"properties": {"purpose": {"enum": ["at", "above"]}, "intent": {"const": "GOOD"}, "marker": {"const": "none"}}},
+        {"properties": {"purpose": {"const": "one_inside"}, "intent": {"const": "BAD"}, "marker": {"enum": ["left", "right"]}}},
+        {"properties": {"purpose": {"const": "both_inside"}, "intent": {"const": "EXEMPT"}, "marker": {"const": "both"}}},
+        {"properties": {"purpose": {"enum": ["width_off", "prl_off"]}, "intent": {"const": "INACTIVE"}, "marker": {"const": "none"}}},
+        {"properties": {"purpose": {"enum": ["tier_before", "tier_after"]}, "intent": {"enum": ["GOOD", "BAD"]}, "marker": {"const": "none"}}}
+      ]
+    }
+  }
+}

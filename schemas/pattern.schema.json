@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Physical cases and independent readback evidence",
+  "description": "The verifier checks coordinates, labels and case/evidence correspondence against GDS.",
+  "type": "object", "additionalProperties": false,
+  "required": ["version", "dbuNm", "gridNm", "layerMap", "cases", "evidence"],
+  "properties": {
+    "version": {"const": 1},
+    "dbuNm": {"const": 1},
+    "gridNm": {"$ref": "#/$defs/nm", "maximum": 10000},
+    "layerMap": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/layer"},
+      "additionalProperties": {
+        "type": "array", "minItems": 2, "maxItems": 2,
+        "prefixItems": [{"type": "integer", "minimum": 1, "maximum": 65535}, {"const": 0}]
+      }
+    },
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}},
+    "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/observed"}}
+  },
+  "$defs": {
+    "layer": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,15}$"},
+    "cell": {"type": "string", "pattern": "^Q[0-9]{4}_[0-9]{4}_[XY]_(GOOD|BAD|EXEMPT|INACTIVE)$"},
+    "intent": {"enum": ["GOOD", "BAD", "INACTIVE", "EXEMPT"]},
+    "marker": {"enum": ["none", "left", "right", "both"]},
+    "nm": {"type": "integer", "minimum": 1},
+    "case": {
+      "type": "object", "additionalProperties": false,
+      "required": ["cell", "axis", "pivot", "goals", "boxes", "intent", "limitNm", "targetNm", "widthNm", "prlNm", "marker"],
+      "properties": {
+        "cell": {"$ref": "#/$defs/cell"}, "axis": {"enum": ["X", "Y"]}, "pivot": {"$ref": "#/$defs/layer"},
+        "goals": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^G[0-9]{3}$"}
+        },
+        "boxes": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "array", "minItems": 5, "maxItems": 5,
+            "prefixItems": [{"$ref": "#/$defs/layer"}],
+            "items": {"type": "integer", "minimum": 0, "maximum": 2147483647}
+          }
+        },
+        "intent": {"$ref": "#/$defs/intent"}, "marker": {"$ref": "#/$defs/marker"},
+        "limitNm": {"$ref": "#/$defs/nm", "maximum": 10000}, "targetNm": {"$ref": "#/$defs/nm"},
+        "widthNm": {"$ref": "#/$defs/nm"}, "prlNm": {"$ref": "#/$defs/nm"}
+      }
+    },
+    "observed": {
+      "type": "object", "additionalProperties": false,
+      "required": ["cell", "intent", "targetNm", "limitNm"],
+      "properties": {
+        "cell": {"$ref": "#/$defs/cell"}, "intent": {"$ref": "#/$defs/intent"},
+        "limitNm": {"$ref": "#/$defs/nm", "maximum": 10000}, "targetNm": {"$ref": "#/$defs/nm"},
+        "widthNm": {"$ref": "#/$defs/nm"}, "prlNm": {"$ref": "#/$defs/nm"},
+        "marker": {"$ref": "#/$defs/marker"},
+        "marginsNm": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/nm"}}
+      },
+      "oneOf": [
+        {"required": ["widthNm", "prlNm", "marker"], "properties": {"marginsNm": false}},
+        {"properties": {"widthNm": false, "prlNm": false, "marker": false, "intent": {"enum": ["GOOD", "BAD"]}}}
+      ]
+    }
+  }
+}
