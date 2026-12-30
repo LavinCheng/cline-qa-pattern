@@ -170,22 +170,27 @@ def _classify(rule, measured):
     return dict(limitNm=limit, intent=intent)
 
 
+def verify_cases(layout, indices, rule: dict, pattern: dict) -> list[dict]:
+    """Read back and independently evaluate every case cell for one rule in layout."""
+    evidence = []
+    for case in pattern["cases"]:
+        regions = _read_regions(layout, indices, pattern, case)
+        measured = _measure(rule, regions)
+        for key in ("targetNm", "widthNm", "prlNm", "marker"):
+            if key in measured:
+                _require(case[key] == measured[key], "VERIFY_MEASUREMENT")
+        verdict = _classify(rule, measured)
+        _require(case["limitNm"] == verdict["limitNm"], "VERIFY_LIMIT")
+        _require(case["intent"] == verdict["intent"], "VERIFY_INTENT")
+        evidence.append(dict(cell=case["cell"], **measured, **verdict))
+    return evidence
+
+
 def verify(rule: dict, pattern: dict, path: Path) -> list[dict]:
     """Return measured evidence in case order, or reject the entire rule."""
     try:
         layout, indices = _read_layout(pattern, path)
-        evidence = []
-        for case in pattern["cases"]:
-            regions = _read_regions(layout, indices, pattern, case)
-            measured = _measure(rule, regions)
-            for key in ("targetNm", "widthNm", "prlNm", "marker"):
-                if key in measured:
-                    _require(case[key] == measured[key], "VERIFY_MEASUREMENT")
-            verdict = _classify(rule, measured)
-            _require(case["limitNm"] == verdict["limitNm"], "VERIFY_LIMIT")
-            _require(case["intent"] == verdict["intent"], "VERIFY_INTENT")
-            evidence.append(dict(cell=case["cell"], **measured, **verdict))
-        return evidence
+        return verify_cases(layout, indices, rule, pattern)
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError):
         raise VerificationError("VERIFY_SCHEMA") from None
     except RuntimeError:
