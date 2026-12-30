@@ -6,70 +6,227 @@ import { createTool, type AgentPlugin } from "@cline/core"
 
 const run = promisify(execFile)
 const script = fileURLToPath(new URL("./engine/patterns.py", import.meta.url))
+const batchScript = fileURLToPath(new URL("./engine/batch.py", import.meta.url))
 const unavailable = { status: "UNAVAILABLE", error: "ENGINE" } as const
 
 const roles = ["base1", "baseN", "end", "adjacent", "exception", "advice"]
-const invalid = {status:"INVALID_INPUT"} as const
-function valid(value:unknown): value is Record<string,string> {
-  if (!value || typeof value!=="object" || Array.isArray(value)) return false
-  const entries = Object.entries(value)
-  return entries.length===roles.length && entries.every(([k,v])=>roles.includes(k) && typeof v==="string" && /^E[1-6]$/.test(v))
-    && new Set(Object.values(value)).size===roles.length
+const invalid = { status: "INVALID_INPUT" } as const
+const hexJob = /^[a-f0-9]{32}$/
+const errorCode = /^[A-Z_]{1,32}$/
+const ruleIdPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/
+
+type ReviewItem = {
+  id: string
+  sourceLine: number
+  endLine: number
+  error: string
 }
 
-async function generate(cwd?: string, signal?: AbortSignal, bindings?:Record<string,string>) {
+type BatchResult =
+  | typeof unavailable
+  | { readonly status: "NEEDS_REVIEW"; readonly error: string; readonly line: number }
+  | {
+      readonly status: "GENERATED" | "PARTIAL" | "NEEDS_REVIEW"
+      readonly profile: "batch"
+      readonly job: string
+      readonly total: number
+      readonly compiled: number
+      readonly review: number
+      readonly cases: number
+      readonly good: number
+      readonly bad: number
+      readonly exempt: number
+      readonly inactive: number
+      readonly reviews: readonly ReviewItem[]
+      readonly reviewsTruncated: boolean
+    }
+
+function valid(value: unknown): value is Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  const entries = Object.entries(value)
+  return entries.length === roles.length && entries.every(([k, v]) => roles.includes(k) && typeof v === "string" && /^E[1-6]$/.test(v))
+    && new Set(Object.values(value)).size === roles.length
+}
+
+function nonNegInt(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0
+}
+
+function validReview(value: unknown): value is ReviewItem {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  const r = value as Record<string, unknown>
+  return typeof r.id === "string" && ruleIdPattern.test(r.id)
+    && Number.isInteger(r.sourceLine) && (r.sourceLine as number) >= 1
+    && Number.isInteger(r.endLine) && (r.endLine as number) >= (r.sourceLine as number)
+    && typeof r.error === "string" && errorCode.test(r.error)
+}
+
+async function generate(cwd?: string, signal?: AbortSignal, bindings?: Record<string, string>) {
   const python = process.env.QA_PYTHON
   const out = process.env.QA_OUTPUT_DIR
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
   try {
-    const {stdout} = await run(python, ["-I", "-B", script, ...(bindings?[JSON.stringify(bindings)]:[])], {
-      cwd, env:{ QA_OUTPUT_DIR:out }, signal, timeout:20000, maxBuffer:8192,
+    const { stdout } = await run(python, ["-I", "-B", script, ...(bindings ? [JSON.stringify(bindings)] : [])], {
+      cwd, env: { QA_OUTPUT_DIR: out }, signal, timeout: 20000, maxBuffer: 8192,
     })
     const r = JSON.parse(stdout)
     if (r.status === "NEEDS_REVIEW" && Number.isInteger(r.line) && r.line >= 0 &&
-        typeof r.error === "string" && /^[A-Z_]{1,32}$/.test(r.error)) {
-      return {status:"NEEDS_REVIEW", error:r.error as string, line:r.line as number} as const
+      typeof r.error === "string" && errorCode.test(r.error)) {
+      return { status: "NEEDS_REVIEW", error: r.error as string, line: r.line as number } as const
     }
-    if (r.status !== "GENERATED" || typeof r.job !== "string" || !/^[a-f0-9]{32}$/.test(r.job) ||
-      !Number.isInteger(r.rules) || r.rules<1 || r.rules>200 || !Number.isInteger(r.good) || !Number.isInteger(r.bad) ||
-      (r.profile==="vn3" ? r.rules!==1 || r.good!==r.bad || r.good<1 || r.good>600 :
-        r.profile!=="standard" || r.good!==4*r.rules || r.bad!==2*r.rules)) return unavailable
-    return {status:"GENERATED",profile:r.profile as string,job:r.job as string,rules:r.rules as number, good:r.good as number,bad:r.bad as number} as const
+    if (r.status !== "GENERATED" || typeof r.job !== "string" || !hexJob.test(r.job) ||
+      !Number.isInteger(r.rules) || r.rules < 1 || r.rules > 200 || !Number.isInteger(r.good) || !Number.isInteger(r.bad) ||
+      (r.profile === "vn3" ? r.rules !== 1 || r.good !== r.bad || r.good < 1 || r.good > 600 :
+        r.profile !== "standard" || r.good !== 4 * r.rules || r.bad !== 2 * r.rules)) return unavailable
+    return { status: "GENERATED", profile: r.profile as string, job: r.job as string, rules: r.rules as number, good: r.good as number, bad: r.bad as number } as const
   } catch { return unavailable }
 }
 
+async function compileBatch(cwd?: string, signal?: AbortSignal): Promise<BatchResult> {
+  const python = process.env.QA_PYTHON
+  const out = process.env.QA_OUTPUT_DIR
+  if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
+  try {
+    const { stdout } = await run(python, ["-I", "-B", batchScript], {
+      cwd, env: { QA_OUTPUT_DIR: out }, signal, timeout: 120000, maxBuffer: 65536,
+    })
+    const r = JSON.parse(stdout) as Record<string, unknown>
+    if (r.status === "NEEDS_REVIEW" && !("job" in r)) {
+      if (nonNegInt(r.line) && typeof r.error === "string" && errorCode.test(r.error)) {
+        return { status: "NEEDS_REVIEW", error: r.error, line: r.line } as const
+      }
+      return unavailable
+    }
+    if ((r.status !== "GENERATED" && r.status !== "PARTIAL" && r.status !== "NEEDS_REVIEW")
+      || r.profile !== "batch"
+      || typeof r.job !== "string" || !hexJob.test(r.job)
+      || !Number.isInteger(r.total) || (r.total as number) < 1 || (r.total as number) > 4096
+      || !nonNegInt(r.compiled) || !nonNegInt(r.review)
+      || (r.compiled as number) + (r.review as number) !== (r.total as number)
+      || !nonNegInt(r.cases) || !nonNegInt(r.good) || !nonNegInt(r.bad)
+      || !nonNegInt(r.exempt) || !nonNegInt(r.inactive)
+      || (r.good as number) + (r.bad as number) + (r.exempt as number) + (r.inactive as number) !== (r.cases as number)
+      || !Array.isArray(r.reviews) || r.reviews.length > 50 || typeof r.reviewsTruncated !== "boolean"
+      || !r.reviews.every(validReview)) {
+      return unavailable
+    }
+    const compiled = r.compiled as number
+    const review = r.review as number
+    const cases = r.cases as number
+    const reviews = r.reviews.map((item) => ({
+      id: item.id, sourceLine: item.sourceLine, endLine: item.endLine, error: item.error,
+    }))
+    if (r.reviewsTruncated ? (review <= 50 || reviews.length !== 50) : reviews.length !== review) {
+      return unavailable
+    }
+    if ((r.status === "GENERATED" && (review !== 0 || compiled !== r.total || cases < 1))
+      || (r.status === "PARTIAL" && (compiled < 1 || review < 1 || cases < 1))
+      || (r.status === "NEEDS_REVIEW" && (compiled !== 0 || review !== r.total || cases !== 0))) {
+      return unavailable
+    }
+    return {
+      status: r.status,
+      profile: "batch",
+      job: r.job,
+      total: r.total as number,
+      compiled,
+      review,
+      cases,
+      good: r.good as number,
+      bad: r.bad as number,
+      exempt: r.exempt as number,
+      inactive: r.inactive as number,
+      reviews,
+      reviewsTruncated: r.reviewsTruncated,
+    } as const
+  } catch { return unavailable }
+}
+
+function formatBatchReply(result: BatchResult): string {
+  if (result.status === "UNAVAILABLE") {
+    return "批量编译失败，请检查工作区、QA_PYTHON（需包含 klayout 和 z3-solver）以及 QA_OUTPUT_DIR。"
+  }
+  if (!("job" in result)) {
+    return "rules.md " + (result.line ? "第 " + result.line + " 行 " : "") + result.error + "，未生成文件。"
+  }
+  const lines = [
+    result.compiled + "/" + result.total + " 条规则已编译 · " + result.cases + " 个用例（Good " + result.good
+      + " · Bad " + result.bad + " · Exempt " + result.exempt + " · Inactive " + result.inactive + "）",
+  ]
+  if (result.status === "GENERATED") {
+    lines.push("rule.json → coverage.json → ssp.json → pattern.json → pattern.gds（已独立回读校验，未执行 DRC）")
+  } else if (result.status === "PARTIAL") {
+    lines.push("注意：有 " + result.review + " 条规则待复核，不可将本次结果视为完整覆盖。")
+  } else {
+    lines.push("全部 " + result.review + " 条规则待复核，未生成 pattern.gds。")
+  }
+  if (result.reviews.length > 0) {
+    for (const item of result.reviews.slice(0, 10)) {
+      const span = item.sourceLine === item.endLine ? "第 " + item.sourceLine + " 行" : "第 " + item.sourceLine + "-" + item.endLine + " 行"
+      lines.push("- " + item.id + "（" + span + "）: " + item.error)
+    }
+    if (result.review > 10) {
+      lines.push("其余待复核项请查看本地 manifest.json。")
+    }
+  }
+  lines.push("本地任务 " + result.job)
+  return lines.join("\n")
+}
+
 const plugin: AgentPlugin = {
-  name:"qa-pattern", manifest:{capabilities:["tools","commands"]},
-  setup(api,ctx) {
+  name: "qa-pattern", manifest: { capabilities: ["tools", "commands"] },
+  setup(api, ctx) {
     const root = ctx.workspaceInfo?.rootPath || ctx.cwd
     api.registerTool(createTool({
-      name:"qa_generate_gds",
-      description:"Generate Good and Bad cells from the local workspace rules.md via rule.json and pattern.json. For the reviewed public Vn.3 profile optionally supply six clause IDs in bindings. On VIA_ROLE_CONFLICT ask for review, never retry without bindings. Never send raw rule text. Report unsupported lines for human review. No DRC.",
-      inputSchema:{type:"object",properties:{bindings:{type:"object",required:roles,
-        properties:Object.fromEntries(roles.map(role=>[role,{type:"string",enum:roles.map((_,i)=>"E"+(i+1))}])),additionalProperties:false}},additionalProperties:false},
-      async execute(input:unknown,context) {
-        if (!input || typeof input!=="object" || Array.isArray(input) || Object.keys(input).some(k=>k!=="bindings")) return invalid
+      name: "qa_generate_gds",
+      description: "Generate Good and Bad cells from the local workspace rules.md via rule.json and pattern.json. For the reviewed public Vn.3 profile optionally supply six clause IDs in bindings. On VIA_ROLE_CONFLICT ask for review, never retry without bindings. Never send raw rule text. Report unsupported lines for human review. No DRC.",
+      inputSchema: {
+        type: "object", properties: {
+          bindings: {
+            type: "object", required: roles,
+            properties: Object.fromEntries(roles.map(role => [role, { type: "string", enum: roles.map((_, i) => "E" + (i + 1)) }])), additionalProperties: false,
+          },
+        }, additionalProperties: false,
+      },
+      async execute(input: unknown, context) {
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(k => k !== "bindings")) return invalid
         if ("bindings" in input) {
           if (!valid(input.bindings)) return invalid
-          return generate(root || context.cwd,context.signal,input.bindings)
+          return generate(root || context.cwd, context.signal, input.bindings)
         }
-        return generate(root || context.cwd,context.signal)
+        return generate(root || context.cwd, context.signal)
+      },
+    }))
+    api.registerTool(createTool({
+      name: "qa_compile_batch",
+      description: "Compile the local workspace rules.md with the batch QA compiler (Layer definitions, boolean expressions, when/tier/except clauses) into independently verified per-rule JSON contracts, manifest.json and combined pattern.gds. Accepts {} only; never pass raw rule text or paths. On PARTIAL or NEEDS_REVIEW report every review item and never claim complete coverage. No DRC.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      async execute(input: unknown, context) {
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length > 0) return invalid
+        return compileBatch(root || context.cwd, context.signal)
       },
     }))
     api.registerCommand({
-      name:"qa-gds",description:"将工作区 rules.md 转成 Good / Bad Pattern 和 GDS",
+      name: "qa-gds", description: "将工作区 rules.md 转成 Good / Bad Pattern 和 GDS",
       async handler(input) {
         const ids = input.trim().split(/\s+/)
-        let proposal: Record<string,string>|undefined
-        if(input.trim()){
-          proposal=Object.fromEntries(roles.map((role,i)=>[role,ids[i]]))
-          if(ids.length!==6 || !valid(proposal)) return "用法 /qa-gds 或 /qa-gds <base1 baseN end adjacent exception advice 对应的六个证据号>"
+        let proposal: Record<string, string> | undefined
+        if (input.trim()) {
+          proposal = Object.fromEntries(roles.map((role, i) => [role, ids[i]]))
+          if (ids.length !== 6 || !valid(proposal)) return "用法 /qa-gds 或 /qa-gds <base1 baseN end adjacent exception advice 对应的六个证据号>"
         }
-        const result=await generate(root,undefined,proposal)
-        if (result.status==="NEEDS_REVIEW") return "rules.md "+(result.line?"第 "+result.line+" 行 ":"")+result.error+"，未生成文件。"
-        if (result.status!=="GENERATED") return "生成失败，请检查工作区、QA_PYTHON、KLayout 和 QA_OUTPUT_DIR。"
-        return [result.rules+" 条规则 · Good "+result.good+" · Bad "+result.bad,
-          "rule.json → pattern.json → pattern.gds","本地任务 "+result.job].join("\n")
+        const result = await generate(root, undefined, proposal)
+        if (result.status === "NEEDS_REVIEW") return "rules.md " + (result.line ? "第 " + result.line + " 行 " : "") + result.error + "，未生成文件。"
+        if (result.status !== "GENERATED") return "生成失败，请检查工作区、QA_PYTHON、KLayout 和 QA_OUTPUT_DIR。"
+        return [result.rules + " 条规则 · Good " + result.good + " · Bad " + result.bad,
+          "rule.json → pattern.json → pattern.gds", "本地任务 " + result.job].join("\n")
+      },
+    })
+    api.registerCommand({
+      name: "qa-batch", description: "用批量编译器编译工作区 rules.md 并独立校验合并后的 GDS",
+      async handler(input) {
+        if (input.trim()) return "用法 /qa-batch（无需参数，自动编译工作区根目录 rules.md）"
+        return formatBatchReply(await compileBatch(root))
       },
     })
   },
