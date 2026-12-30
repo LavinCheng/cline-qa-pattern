@@ -332,3 +332,27 @@
 	color: #bcd1e5;
 	margin-top: 9px;
 }
+.actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.actions > button:not(.primary) {
+	background: var(--muted);
+	padding: 10px 14px;
+}
+.clauses {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+.clauses code {
+	background: var(--muted);
+	border-radius: 6px;
+	padding: 3px 8px;
+	font-size: 12px;
+}
+.reviewBox {
+	padding: 18px 4px;
+}
