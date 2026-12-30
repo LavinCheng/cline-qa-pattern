@@ -1,12 +1,15 @@
 # QA Pattern · Cline 原生插件
 
-从工作区的 [rules.md 示例](examples/rules.md) 生成 Good / Bad 版图。Cline 命令为 `/qa-gds`，原生工具为 `qa_generate_gds`。常规生成无需参数，Vn.3 实验可选传入条款证据号。Desktop 左侧 QA Pattern 提供相同的生成入口和按规则并排预览。[安装与使用](desktop/README.md) · [Cline 插件实现、Skills 与 Desktop 接入](docs/cline-plugin-implementation.md)
+从工作区的 [rules.md 示例](examples/rules.md) 或 [批量规则示例](examples/batch/rules.md) 生成 Good / Bad 版图。Cline 提供两套入口：
+
+- **批量编译器**：命令 `/qa-batch`、工具 `qa_compile_batch`、内置 Skill [SKILL.md](skills/qa-pattern/SKILL.md)。支持派生层声明（`Layer`）、多级布尔（`AND`/`OR`/`XOR`/`NOT`）、适用条件（`when`）、宽度分段（`tier`）与豁免（`except both inside`），经 Z3 逆向见证求解与 KLayout 独立回读验证，产出 5 份带 Draft 2020-12 Schema 的 JSON 契约与合并 `pattern.gds`。详见[批量格式与命令](docs/batch-format.md)及[安装脚本](scripts/install-batch.py)。
+- **常规 / Vn.3 入口**：命令 `/qa-gds`、工具 `qa_generate_gds`。常规生成无需参数，Vn.3 实验可选传入条款证据号。Desktop 左侧 QA Pattern 提供相同的生成入口和按规则并排预览。[安装与使用](desktop/README.md) · [Cline 插件实现、Skills 与 Desktop 接入](docs/cline-plugin-implementation.md)
 
 ```text
-rules.md  →  rule.json  →  pattern.json  →  pattern.gds
+rules.md  →  rule.json  →  coverage.json  →  ssp.json  →  pattern.json  →  pattern.gds (+ manifest.json)
 ```
 
-本地引擎按明确语法解析每条规则，按网格生成 X / Y 两个方向的边界用例。常规模式下每条规则生成 4 个 Good 和 2 个 Bad，所有用例以独立 Cell 写入同一份 GDS。Good / Bad 代表预期。当前入口不调用 DRC，也不生成报告。
+本地引擎按明确语法解析每条规则，按网格生成 X / Y 两个方向的边界用例。批量模式下每条规则独立落盘并经 KLayout 回读核验，未通过的规则单独标记待复核而不冒充完整覆盖；常规模式下每条规则生成 4 个 Good 和 2 个 Bad。Good / Bad 代表预期，当前入口不调用 DRC，也不生成 DRC 报告。
 
 ### 单条复杂规则实验
 

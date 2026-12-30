@@ -46,12 +46,43 @@ Layer AB = A AND B
 
 只有 spacing 支持这些缩进子句，不支持的子句会令整条规则待复核。编译器保留 `sourceLine` 至 `endLine` 的行号，按文档顺序输出条目。无法识别的带编号或列表项规则单独标记错误。无法归属的正文、错误的全局配置、表格错列、派生层循环或重名会阻止整份文档编译。不要跳过这些诊断后直接把结果视为完整覆盖。
 
-## 输入边界和回归
+## 输入边界、产物与回归
 
-文档上限 4 MiB，单行 2048 字符，最多 4096 条规则和 256 条派生层声明。每条规则最多 8 个分段。派生层展开深度上限 16，展开后最多 127 个表达式节点。几何后端另有可用能力边界，能通过语法解析不代表一定能构造有效样例。
+文档上限 4 MiB，单行 2048 字符，最多 4096 条规则和 256 条派生层声明。每条规则最多 8 个分段。派生层展开深度上限 16，展开后最多 127 个表达式节点。几何后端另有可用能力边界（例如每条规则最多 8 个原始掩膜且不得包含冗余层），能通过语法解析不代表一定能构造有效样例。
 
-从仓库根目录运行前端测试，不依赖模型和版图软件。
+### 编译产物与状态
+
+批量编译器入口为 [engine/batch.py](../engine/batch.py)，在 Cline 中对应原生工具 `qa_compile_batch`、斜杠命令 `/qa-batch` 与插件内置 Skill [skills/qa-pattern/SKILL.md](../skills/qa-pattern/SKILL.md)。每次编译原子发布到 `QA_OUTPUT_DIR/<job>/`：
+
+```text
+<job>/
+├── manifest.json             # 批量索引、统一 layerMap、布局与待复核列表（schemas/manifest.schema.json）
+├── pattern.gds               # 合并后的 QA_TOP 版图（全部通过独立回读与无重叠校验）
+└── rules/<ordinal>_<id>/
+    ├── rule.json             # 冻结规则 IR（schemas/rule.schema.json）
+    ├── coverage.json         # 网格边界与单变量翻转对照（schemas/coverage.schema.json）
+    ├── ssp.json              # 符号条带族（schemas/ssp.schema.json）
+    ├── pattern.json          # 物理用例与独立回读证据（schemas/pattern.schema.json）
+    └── pattern.gds           # 单规则独立 GDS
+```
+
+- `GENERATED`：所有规则通过编译与独立 GDS 回读校验。
+- `PARTIAL`：部分规则通过并已产出 `pattern.gds`，其余规则在 `manifest.json` 列出编号、行号和错误码，**不得视为完整覆盖**。
+- `NEEDS_REVIEW`：全局错误直接中止且不建任务目录；全部为局部错误时只发布 `manifest.json`（不写 `pattern.gds`）。
+
+### 安装与验证命令
+
+批量编译依赖 `klayout` 与 `z3-solver`（见 [requirements-compiler.txt](../requirements-compiler.txt)），契约测试额外依赖 `jsonschema`（见 [requirements-test.txt](../requirements-test.txt)）。
 
 ```sh
-python3 -B -m unittest discover -s tests -p test_frontend.py -v
+# 安装完整插件（含批量编译器、Schema 与内置 Skill）到目标 Cline 工作区
+python3 scripts/install-batch.py /path/to/workspace --copy-example
+python3 scripts/install-batch.py /path/to/workspace --check
+
+# 离线编译与独立复验历史任务目录
+QA_OUTPUT_DIR=/tmp/qa-out python3 -I -B engine/batch.py
+python3 -I -B engine/batch.py --verify /tmp/qa-out/<job>
+
+# 运行全部 Python 单元测试（不依赖模型和版图软件）
+python3 -B -m unittest discover -s tests -v
 ```

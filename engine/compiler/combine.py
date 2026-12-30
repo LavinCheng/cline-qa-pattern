@@ -5,6 +5,7 @@ layer map. Independent readback re-evaluates every leaf cell in the combined GDS
 against each rule's frozen IR and recorded evidence.
 """
 import json
+import math
 from pathlib import Path
 import re
 
@@ -81,10 +82,15 @@ def combine_batch(rule_dirs: list[Path], out_gds: Path) -> dict:
     seen_wrappers: set[str] = set()
     seen_cells: set[str] = set()
     placements: list[dict] = []
+    cols = max(1, math.ceil(math.sqrt(len(loaded))))
+    max_grid = max(p["gridNm"] for _, p, _ in loaded)
+    margin = ((1000 + max_grid - 1) // max_grid) * max_grid
+    cursor_x = 0
     cursor_y = 0
+    row_height = 0
     total_cases = 0
 
-    for rule_doc, pattern_doc, gds_path in loaded:
+    for rule_index, (rule_doc, pattern_doc, gds_path) in enumerate(loaded):
         ordinal = _rule_ordinal(pattern_doc)
         wrapper_name = f"RULE_{ordinal:04}"
         if wrapper_name in seen_wrappers:
@@ -138,12 +144,16 @@ def combine_batch(rule_dirs: list[Path], out_gds: Path) -> dict:
         bbox = wrapper.bbox()
         if bbox.empty():
             raise CompileError("EMPTY_RULE")
-        grid = pattern_doc["gridNm"]
-        margin = ((1000 + grid - 1) // grid) * grid
-        dx = -bbox.left
+        dx = cursor_x - bbox.left
         dy = cursor_y - bbox.top
         top.insert(db.CellInstArray(wrapper.cell_index(), db.Trans(dx, dy)))
-        cursor_y = dy + bbox.bottom - margin
+        row_height = max(row_height, bbox.height())
+        if (rule_index + 1) % cols == 0:
+            cursor_x = 0
+            cursor_y -= row_height + margin
+            row_height = 0
+        else:
+            cursor_x += bbox.width() + margin
 
         placements.append({
             "cell": wrapper_name,
@@ -164,8 +174,16 @@ def combine_batch(rule_dirs: list[Path], out_gds: Path) -> dict:
     }
 
 
-def _boxes_overlap_or_touch(a: db.Box, b: db.Box) -> bool:
-    return not (a.right < b.left or b.right < a.left or a.top < b.bottom or b.top < a.bottom)
+def _require_disjoint_boxes(boxes: list[db.Box]) -> None:
+    """Reject any pair of overlapping or touching wrapper bounding boxes in O(n log n) typical time."""
+    ordered = sorted(boxes, key=lambda b: (b.left, b.bottom))
+    active: list[db.Box] = []
+    for box in ordered:
+        active = [prior for prior in active if prior.right >= box.left]
+        for prior in active:
+            if not (box.top < prior.bottom or prior.top < box.bottom):
+                raise VerificationError("VERIFY_OVERLAP")
+        active.append(box)
 
 
 def verify_combined(rule_dirs: list[Path], unified_layer_map: dict, combined_gds: Path) -> dict:
@@ -226,10 +244,9 @@ def verify_combined(rule_dirs: list[Path], unified_layer_map: dict, combined_gds
             remaining_wrappers.pop(name)
             inst_box = inst.bbox()
             _require(not inst_box.empty(), "VERIFY_EMPTY")
-            for prior in placed_boxes:
-                _require(not _boxes_overlap_or_touch(inst_box, prior), "VERIFY_OVERLAP")
             placed_boxes.append(inst_box)
         _require(not remaining_wrappers, "VERIFY_INSTANCE")
+        _require_disjoint_boxes(placed_boxes)
 
         # Verify each rule wrapper cell and independently re-measure every leaf case.
         verified_cases = 0

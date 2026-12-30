@@ -201,6 +201,46 @@ Grid: 5 nm
             )
             self.assertEqual(json.loads(check.stdout)["status"], "VERIFIED")
 
+    def test_off_grid_multi_tier_and_2d_grid_batch(self):
+        lines = [
+            "# Stress batch",
+            "Grid: 7 nm",
+            "Layer D1 = (A AND B) NOT C",
+            "Layer D2 = (D1 OR F) XOR G",
+            "- Tiered: spacing(D2) > 23 nm",
+            "  when width >= 50 nm and prl > 100 nm",
+            "  tier width >= 120 nm : 44 nm",
+            "  tier width >= 200 nm : 30 nm",
+            "  except both inside WAIVE",
+        ]
+        for i in range(1, 25):
+            if i % 3 == 0:
+                lines.append(f"- E{i}: enclosure(M{i}, V{i}) >= {10 + i} nm")
+            elif i % 3 == 1:
+                lines.append(f"- W{i}: width(D1) >= {14 + i} nm")
+            else:
+                lines.append(f"- S{i}: spacing(A OR B) > {14 + i} nm")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work, out = root / "work", root / "out"
+            work.mkdir()
+            (work / "rules.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            summary = compile_batch(work, out)
+            self.assertEqual(summary["status"], "GENERATED")
+            self.assertEqual((summary["total"], summary["compiled"], summary["review"]), (25, 25, 0))
+            job_dir = out / summary["job"]
+            manifest = json.loads((job_dir / "manifest.json").read_text("utf-8"))
+            self.manifest_validator.validate(manifest)
+            # 25 rules tile onto a 5x5 2D grid with multiple distinct X and Y coordinates.
+            xs = {p["x"] for p in manifest["placements"]}
+            ys = {p["y"] for p in manifest["placements"]}
+            self.assertGreater(len(xs), 1)
+            self.assertGreater(len(ys), 1)
+            verified = verify_batch(job_dir)
+            self.assertEqual(verified["status"], "VERIFIED")
+            self.assertEqual(verified["cases"], summary["cases"])
+
 
 if __name__ == "__main__":
     unittest.main()
