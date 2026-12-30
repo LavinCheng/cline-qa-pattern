@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Batch QA compiler manifest",
+  "description": "Indexes compiled rule artifacts, per-rule review diagnostics and the verified combined batch GDS.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "job",
+    "status",
+    "source",
+    "sourceSha256",
+    "gridNm",
+    "combinedGds",
+    "layerMap",
+    "placements",
+    "summary",
+    "rules"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "job": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+    "status": { "enum": ["GENERATED", "PARTIAL", "NEEDS_REVIEW"] },
+    "source": { "const": "rules.md" },
+    "sourceSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+    "gridNm": { "type": "integer", "minimum": 1, "maximum": 10000 },
+    "combinedGds": { "oneOf": [{ "const": "pattern.gds" }, { "type": "null" }] },
+    "layerMap": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/layer" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [{ "type": "integer", "minimum": 1, "maximum": 65535 }, { "const": 0 }]
+      }
+    },
+    "placements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cell", "ruleId", "ordinal", "x", "y", "cases"],
+        "properties": {
+          "cell": { "type": "string", "pattern": "^RULE_[0-9]{4}$" },
+          "ruleId": { "$ref": "#/$defs/ruleId" },
+          "ordinal": { "type": "integer", "minimum": 1, "maximum": 4096 },
+          "x": { "type": "integer" },
+          "y": { "type": "integer" },
+          "cases": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "compiled", "review", "cases", "good", "bad", "exempt", "inactive"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "compiled": { "type": "integer", "minimum": 0, "maximum": 4096 },
+        "review": { "type": "integer", "minimum": 0, "maximum": 4096 },
+        "cases": { "type": "integer", "minimum": 0 },
+        "good": { "type": "integer", "minimum": 0 },
+        "bad": { "type": "integer", "minimum": 0 },
+        "exempt": { "type": "integer", "minimum": 0 },
+        "inactive": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ordinal",
+              "id",
+              "sourceLine",
+              "endLine",
+              "status",
+              "dir",
+              "measure",
+              "goals",
+              "controls",
+              "families",
+              "cases",
+              "good",
+              "bad",
+              "exempt",
+              "inactive"
+            ],
+            "properties": {
+              "ordinal": { "type": "integer", "minimum": 1, "maximum": 4096 },
+              "id": { "$ref": "#/$defs/ruleId" },
+              "sourceLine": { "type": "integer", "minimum": 1 },
+              "endLine": { "type": "integer", "minimum": 1 },
+              "status": { "const": "COMPILED" },
+              "dir": { "type": "string", "pattern": "^rules/[0-9]{4}_[A-Za-z][A-Za-z0-9_.-]{0,31}$" },
+              "measure": { "enum": ["spacing", "width", "enclosure"] },
+              "goals": { "type": "integer", "minimum": 3 },
+              "controls": { "type": "integer", "minimum": 1 },
+              "families": { "type": "integer", "minimum": 1, "maximum": 8 },
+              "cases": { "type": "integer", "minimum": 1 },
+              "good": { "type": "integer", "minimum": 0 },
+              "bad": { "type": "integer", "minimum": 0 },
+              "exempt": { "type": "integer", "minimum": 0 },
+              "inactive": { "type": "integer", "minimum": 0 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ordinal", "id", "sourceLine", "endLine", "status", "error"],
+            "properties": {
+              "ordinal": { "type": "integer", "minimum": 1, "maximum": 4096 },
+              "id": { "$ref": "#/$defs/ruleId" },
+              "sourceLine": { "type": "integer", "minimum": 1 },
+              "endLine": { "type": "integer", "minimum": 1 },
+              "status": { "const": "NEEDS_REVIEW" },
+              "error": { "type": "string", "pattern": "^[A-Z_]{1,32}$" }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "NEEDS_REVIEW" } } },
+      "then": {
+        "properties": {
+          "combinedGds": { "type": "null" },
+          "layerMap": { "maxProperties": 0 },
+          "placements": { "maxItems": 0 },
+          "summary": { "properties": { "compiled": { "const": 0 }, "cases": { "const": 0 } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "combinedGds": { "const": "pattern.gds" },
+          "layerMap": { "minProperties": 1 },
+          "placements": { "minItems": 1 },
+          "summary": { "properties": { "compiled": { "minimum": 1 }, "cases": { "minimum": 1 } } }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "layer": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,15}$" },
+    "ruleId": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$" }
+  }
+}

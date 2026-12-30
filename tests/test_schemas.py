@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from jsonschema import Draft202012Validator
 
+from engine.batch import compile_batch
 from engine.compiler import coverage, frontend, symbolic
 from engine.compiler.verify import verify
 from engine.patterns import write_gds
@@ -20,7 +21,7 @@ class SchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.validators = {}
-        for name in ("rule", "coverage", "ssp", "pattern"):
+        for name in ("rule", "coverage", "ssp", "pattern", "manifest"):
             schema = json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text())
             Draft202012Validator.check_schema(schema)
             cls.validators[name] = Draft202012Validator(schema)
@@ -41,6 +42,11 @@ class SchemaTests(unittest.TestCase):
                 write_gds(pattern, path)
                 pattern["evidence"] = verify(rule, pattern, path)
                 cls.artifacts.append(dict(rule=frozen, coverage=goals, ssp=ssp, pattern=pattern))
+            work, out = Path(tmp) / "work", Path(tmp) / "out"
+            work.mkdir()
+            (work / "rules.md").write_bytes(raw)
+            summary = compile_batch(work, out)
+            cls.manifest = json.loads((out / summary["job"] / "manifest.json").read_text())
 
     def test_all_artifacts(self):
         self.assertEqual({a["ssp"]["measure"] for a in self.artifacts}, {"spacing", "width", "enclosure"})
@@ -48,6 +54,7 @@ class SchemaTests(unittest.TestCase):
             for name, artifact in artifacts.items():
                 with self.subTest(rule=artifacts["rule"]["entry"]["id"], name=name):
                     self.validators[name].validate(json.loads(json.dumps(artifact)))
+        self.validators["manifest"].validate(self.manifest)
 
     def test_reject_malformed_contracts(self):
         spacing = next(a for a in self.artifacts if a["ssp"]["measure"] == "spacing")
@@ -85,3 +92,11 @@ class SchemaTests(unittest.TestCase):
                     partial = artifact.copy()
                     del partial[key]
                     self.assertFalse(self.validators[name].is_valid(partial), key)
+
+        self.assertFalse(self.validators["manifest"].is_valid(dict(self.manifest, unexpected=1)))
+        bad_manifest = deepcopy(self.manifest)
+        bad_manifest["status"] = "NEEDS_REVIEW"
+        self.assertFalse(self.validators["manifest"].is_valid(bad_manifest))
+        bad_manifest = deepcopy(self.manifest)
+        bad_manifest["rules"][0]["dir"] = "../escape"
+        self.assertFalse(self.validators["manifest"].is_valid(bad_manifest))
