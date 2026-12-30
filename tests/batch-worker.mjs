@@ -33,8 +33,10 @@ try {
   const { tools, commands } = registry.getRegistrySnapshot()
 
   const batchTool = tools.find((t) => t.name === "qa_compile_batch")
+  const analyzeTool = tools.find((t) => t.name === "qa_analyze_rules")
   const batchCmd = commands.find((c) => c.name === "qa-batch")
   assert(batchTool, "qa_compile_batch tool must be registered")
+  assert(analyzeTool, "qa_analyze_rules tool must be registered")
   assert(batchCmd, "qa-batch command must be registered")
   assert(tools.some((t) => t.name === "qa_generate_gds"), "legacy qa_generate_gds must stay registered")
   assert(commands.some((c) => c.name === "qa-gds"), "legacy qa-gds must stay registered")
@@ -43,11 +45,18 @@ try {
 
   // 1. Reject unexpected parameters and missing rules.md
   assert.equal((await batchTool.execute({ path: "rules.md" }, ctx)).status, "INVALID_INPUT")
+  assert.equal((await analyzeTool.execute({ path: "rules.md" }, ctx)).status, "INVALID_INPUT")
   const missing = await batchTool.execute({}, ctx)
   assert.deepEqual(missing, { status: "NEEDS_REVIEW", error: "BAD_FILE", line: 0 })
 
-  // 2. Full valid batch example
+  // 2. Full valid batch example (dry-run analyze + compile)
   copyFileSync(join(repoRoot, "examples/batch/rules.md"), join(cwd, "rules.md"))
+  const analyzed = await analyzeTool.execute({}, ctx)
+  assert.equal(analyzed.status, "READY")
+  assert.equal(analyzed.total, 3)
+  assert.equal(analyzed.ready, 3)
+  assert.equal(analyzed.gaps, 0)
+  assert.deepEqual(analyzed.routes, { REUSE: 3 })
   const generated = await batchTool.execute({}, ctx)
   assert.equal(generated.status, "GENERATED")
   assert.equal(generated.profile, "batch")

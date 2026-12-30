@@ -79,9 +79,12 @@ Layer AB = A AND B
 python3 scripts/install-batch.py /path/to/workspace --copy-example
 python3 scripts/install-batch.py /path/to/workspace --check
 
-# 离线编译与独立复验历史任务目录
+# 离线编译、能力预检、独立复验与合成故障注入基准
+python3 -I -B engine/batch.py --capabilities
+python3 -I -B engine/batch.py --analyze
 QA_OUTPUT_DIR=/tmp/qa-out python3 -I -B engine/batch.py
 python3 -I -B engine/batch.py --verify /tmp/qa-out/<job>
+python3 -I -B engine/compiler/benchmark.py --seed 42 --count 12
 
 # 运行全部 Python 单元测试（不依赖模型和版图软件）
 python3 -B -m unittest discover -s tests -v

@@ -142,6 +142,82 @@ async function compileBatch(cwd?: string, signal?: AbortSignal): Promise<BatchRe
   } catch { return unavailable }
 }
 
+async function analyzeBatch(cwd?: string, signal?: AbortSignal) {
+  const python = process.env.QA_PYTHON
+  if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python)) return unavailable
+  try {
+    const { stdout } = await run(python, ["-I", "-B", batchScript, "--analyze"], {
+      cwd, env: {}, signal, timeout: 30000, maxBuffer: 65536,
+    })
+    const r = JSON.parse(stdout) as Record<string, unknown>
+    if (r.version !== 1) return unavailable
+    if (r.status === "DOCUMENT_ERROR") {
+      if (nonNegInt(r.line) && typeof r.error === "string" && errorCode.test(r.error)
+        && typeof r.route === "string" && errorCode.test(r.route)) {
+        return { status: "DOCUMENT_ERROR", error: r.error, line: r.line, route: r.route } as const
+      }
+      return unavailable
+    }
+    if ((r.status !== "READY" && r.status !== "PARTIAL" && r.status !== "BLOCKED")
+      || !r.summary || typeof r.summary !== "object" || Array.isArray(r.summary)
+      || !Array.isArray(r.items) || r.items.length > 50 || typeof r.itemsTruncated !== "boolean") {
+      return unavailable
+    }
+    const s = r.summary as Record<string, unknown>
+    if (!Number.isInteger(s.total) || (s.total as number) < 1 || (s.total as number) > 4096
+      || !nonNegInt(s.ready) || !nonNegInt(s.gaps)
+      || (s.ready as number) + (s.gaps as number) !== (s.total as number)) {
+      return unavailable
+    }
+    const safeCounts = (obj: unknown) => {
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null
+      const out: Record<string, number> = {}
+      for (const [k, v] of Object.entries(obj)) {
+        if (!/^[A-Za-z_]{1,32}$/.test(k) || !nonNegInt(v)) return null
+        out[k] = v
+      }
+      return out
+    }
+    const routes = safeCounts(s.routes)
+    const errorsMap = safeCounts(s.errors)
+    const measures = safeCounts(s.measures)
+    if (!routes || !errorsMap || !measures) return unavailable
+    const items = []
+    for (const rawItem of r.items) {
+      if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) return unavailable
+      const it = rawItem as Record<string, unknown>
+      if (typeof it.id !== "string" || !ruleIdPattern.test(it.id)
+        || !Number.isInteger(it.sourceLine) || (it.sourceLine as number) < 1
+        || !Number.isInteger(it.endLine) || (it.endLine as number) < (it.sourceLine as number)
+        || typeof it.route !== "string" || !errorCode.test(it.route)) return unavailable
+      if (it.status === "READY") {
+        if (it.measure !== "width" && it.measure !== "spacing" && it.measure !== "enclosure") return unavailable
+        items.push({
+          id: it.id, sourceLine: it.sourceLine as number, endLine: it.endLine as number,
+          status: "READY" as const, route: it.route, measure: it.measure,
+        })
+      } else if (it.status === "GAP") {
+        if (typeof it.error !== "string" || !errorCode.test(it.error)) return unavailable
+        items.push({
+          id: it.id, sourceLine: it.sourceLine as number, endLine: it.endLine as number,
+          status: "GAP" as const, route: it.route, error: it.error,
+        })
+      } else return unavailable
+    }
+    return {
+      status: r.status,
+      total: s.total as number,
+      ready: s.ready as number,
+      gaps: s.gaps as number,
+      routes,
+      errors: errorsMap,
+      measures,
+      items,
+      itemsTruncated: r.itemsTruncated,
+    } as const
+  } catch { return unavailable }
+}
+
 function formatBatchReply(result: BatchResult): string {
   if (result.status === "UNAVAILABLE") {
     return "批量编译失败，请检查工作区、QA_PYTHON（需包含 klayout 和 z3-solver）以及 QA_OUTPUT_DIR。"
@@ -204,6 +280,15 @@ const plugin: AgentPlugin = {
       async execute(input: unknown, context) {
         if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length > 0) return invalid
         return compileBatch(root || context.cwd, context.signal)
+      },
+    }))
+    api.registerTool(createTool({
+      name: "qa_analyze_rules",
+      description: "Dry-run capability and gap analysis on the local workspace rules.md without writing GDS. Returns sanitized readiness counts, error codes and remediation routes (REUSE, REVIEW_SEMANTICS, EXTEND_OPERATOR). Accepts {} only; never pass raw rule text.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      async execute(input: unknown, context) {
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length > 0) return invalid
+        return analyzeBatch(root || context.cwd, context.signal)
       },
     }))
     api.registerCommand({

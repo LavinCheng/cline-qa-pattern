@@ -14,6 +14,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from engine.compiler import CompileError, frontend
+from engine.compiler.capabilities import analyze_document, inspect_capabilities
 from engine.compiler.combine import combine_batch, verify_combined
 from engine.compiler.frontend import DocumentError
 from engine.compiler.pipeline import compile_rule, intent_counts, verify_rule_dir
@@ -253,8 +254,34 @@ def verify_batch(job_dir: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compile workspace rules.md into verified QA GDS.")
-    parser.add_argument("--verify", metavar="JOB_DIR", help="Independently re-verify a batch job directory.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--verify", metavar="JOB_DIR", help="Independently re-verify a batch job directory.")
+    group.add_argument("--analyze", action="store_true", help="Dry-run gap analysis of workspace rules.md without writing GDS.")
+    group.add_argument("--capabilities", action="store_true", help="Print machine-readable compiler capabilities.")
     args = parser.parse_args(argv)
+
+    if args.capabilities:
+        print(json.dumps(inspect_capabilities()))
+        return 0
+
+    if args.analyze:
+        try:
+            raw = _read_source(Path.cwd())
+            text = raw.decode("utf-8")
+        except (DocumentError, UnicodeError) as err:
+            code = err.code if isinstance(err, DocumentError) else "BAD_FILE"
+            print(json.dumps({"version": 1, "status": "DOCUMENT_ERROR", "error": code, "line": 0, "route": "REVIEW_SEMANTICS"}))
+            return 0
+        report = analyze_document(text)
+        if "items" in report:
+            items = report["items"]
+            report = {
+                **report,
+                "items": items[:MAX_SUMMARY_REVIEWS],
+                "itemsTruncated": len(items) > MAX_SUMMARY_REVIEWS,
+            }
+        print(json.dumps(report))
+        return 0
 
     if args.verify:
         try:

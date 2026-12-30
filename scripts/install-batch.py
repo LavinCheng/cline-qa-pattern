@@ -18,6 +18,8 @@ MANAGED_FILES = (
     "engine/compiler/verify.py",
     "engine/compiler/pipeline.py",
     "engine/compiler/combine.py",
+    "engine/compiler/capabilities.py",
+    "engine/compiler/benchmark.py",
     "schemas/rule.schema.json",
     "schemas/coverage.schema.json",
     "schemas/ssp.schema.json",
