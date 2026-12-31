@@ -57,6 +57,27 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(verified["status"], "VERIFIED")
             self.assertEqual(verified["cases"], 194)
 
+    def test_compile_complex_suite_example(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work, out = root / "work", root / "out"
+            work.mkdir()
+            (work / "rules.md").write_bytes((ROOT / "examples/batch/complex-rules.md").read_bytes())
+
+            summary = compile_batch(work, out)
+            self.assertEqual(summary["status"], "GENERATED")
+            self.assertEqual((summary["total"], summary["compiled"], summary["review"]), (11, 11, 0))
+            self.assertGreater(summary["cases"], 500)
+            self.assertGreater(summary["exempt"], 0)
+            self.assertGreater(summary["inactive"], 0)
+
+            job_dir = out / summary["job"]
+            manifest = json.loads((job_dir / "manifest.json").read_text("utf-8"))
+            self.manifest_validator.validate(manifest)
+            verified = verify_batch(job_dir)
+            self.assertEqual(verified["status"], "VERIFIED")
+            self.assertEqual(verified["cases"], summary["cases"])
+
     def test_partial_batch_isolates_parse_and_compile_errors(self):
         source = """# Mixed batch
 Grid: 5 nm
