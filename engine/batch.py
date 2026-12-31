@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import sys
+from tempfile import TemporaryDirectory
 import uuid
 
 if not __package__:
@@ -262,7 +263,30 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--diagnose", action="store_true", help="Minimize failing rules in workspace rules.md to pinpoint root CompileError causes.")
     group.add_argument("--capabilities", action="store_true", help="Print machine-readable compiler capabilities.")
     group.add_argument("--sdk", action="store_true", help="Print the versioned Operator & Recipe SDK manifest.")
+    group.add_argument("--complex-check", action="store_true", help="Run and independently verify the R02 and 9-layer multi-assertion suites.")
     args = parser.parse_args(argv)
+
+    if args.complex_check:
+        from engine.compiler.complex_geom import (
+            build_boolean_r02_suite,
+            build_nine_layer_suite,
+            verify_boolean_r02_suite,
+            verify_nine_layer_suite,
+        )
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            r02_gds = root / "r02.gds"
+            nine_gds = root / "nine.gds"
+            r02_plan = build_boolean_r02_suite(r02_gds)
+            r02_ev = verify_boolean_r02_suite(r02_plan, r02_gds)
+            nine_plan = build_nine_layer_suite(nine_gds)
+            nine_ev = verify_nine_layer_suite(nine_plan, nine_gds)
+        print(json.dumps({
+            "status": "VERIFIED",
+            "r02Cases": len(r02_ev),
+            "nineLayerCases": len(nine_ev),
+        }))
+        return 0
 
     if args.capabilities:
         print(json.dumps(inspect_capabilities()))

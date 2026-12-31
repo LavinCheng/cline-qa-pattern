@@ -35,6 +35,15 @@ Grid: 1 nm
 2. [复杂布尔规则](docs/boolean-rules.md) — 区分派生图层与适用条件，构造 Good / Bad 对照并逐边检查。
 3. [工程师反馈记忆](docs/engineer-feedback.md) — 处理改图、个人偏好、版本冲突和团队审核。
 
+## 技术方案模块落地与开源 PDK 测试集
+
+对照 `docs/` 中四份设计文档的核心能力均已实现并纳入测试（不依赖真实厂内 NDA 数据）：
+
+1. **[复杂几何与多断言引擎](engine/compiler/complex_geom.py)**：区分裁剪布尔与整图选择（`SELECT_INTERACTING`/`SELECT_INSIDE`/`SELECT_OUTSIDE`）、三值逻辑（`UNKNOWN → INCONCLUSIVE`）、R02 拓扑套件（切分/孔洞/完全遮挡/边点接触）及 [9 层多断言规则](docs/private-rule-generalization.md)（独立例外作用域），另含最小面积、EOL 间距与非对称双边包围模板。
+2. **[DOCX 安全提取与 IR 冻结](engine/ingest/)**：[docx_extract.py](engine/ingest/docx_extract.py)（防 XXE/穿越/宏/外部引用、合并单元格与续表校验、脚注/图注/注入指令标记）与 [ir_store.py](engine/ingest/ir_store.py)（`EXTRACTED → DRAFT → REVIEW_REQUIRED → FROZEN`、十进制精确网格邻点、证据交叉核对与旧版依赖失效）。
+3. **[工程师改图与治理记忆](engine/feedback/store.py)**：SQLite 关系存储，强制 `(tenant, project, user)` 隔离、CAS 乐观锁与幂等键、改图触发分支变化拦截（`h=20→19`）、个人展示偏好/补充模板、团队维护者审批及 `RULE_DISPUTE` 路由。
+4. **[开源工业 PDK 规则集](examples/open-pdk/)**：收录公开的 [ASAP7 7nm](examples/open-pdk/asap7-m1-m3.md)、[SKY130 130nm](examples/open-pdk/sky130-metal-via.md) 与 [GF180MCU 180nm](examples/open-pdk/gf180mcu-metal-via.md) 子集，以及 11 条复杂脱敏综合套 [complex-rules.md](examples/batch/complex-rules.md)。
+
 ## 历史 V2 合成样例
 
 以下是旧演示的归档产物，当前入口不使用这些固定套件。[旧版设计](docs/qa-pattern-v2.md) 和[历史运行记录](docs/local-verification.md) 仅供追溯。
