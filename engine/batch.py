@@ -26,9 +26,17 @@ from engine.compiler.verify import VerificationError
 MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 MAX_SUMMARY_REVIEWS = 50
 _SAFE_REL_DIR = re.compile(r"^rules/[0-9]{4}_[A-Za-z][A-Za-z0-9_.-]{0,31}$")
+_SAFE_SOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md$")
+
+
+def _validate_source_name(source_name: str) -> str:
+    if not isinstance(source_name, str) or ".." in source_name or not _SAFE_SOURCE_NAME.fullmatch(source_name):
+        raise DocumentError("BAD_FILE")
+    return source_name
 
 
 def _read_source(work: Path, source_name: str = "rules.md") -> bytes:
+    source_name = _validate_source_name(source_name)
     path = work / source_name
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -141,7 +149,7 @@ def compile_batch(work: Path, out: Path, *, source_name: str = "rules.md") -> di
             "version": 1,
             "job": job,
             "status": batch_status,
-            "source": "rules.md",
+            "source": source_name,
             "sourceSha256": source_sha256,
             "gridNm": doc["gridNm"],
             "combinedGds": combined_gds,
@@ -257,6 +265,7 @@ def verify_batch(job_dir: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compile workspace rules.md into verified QA GDS.")
+    parser.add_argument("--source", default="rules.md", help="Single-segment .md filename in workspace root (default: rules.md).")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--verify", metavar="JOB_DIR", help="Independently re-verify a batch job directory.")
     group.add_argument("--analyze", action="store_true", help="Dry-run gap analysis of workspace rules.md without writing GDS.")
@@ -298,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.diagnose:
         try:
-            raw = _read_source(Path.cwd())
+            raw = _read_source(Path.cwd(), args.source)
             text = raw.decode("utf-8")
             doc = frontend.parse_document(text)
         except (DocumentError, UnicodeError) as err:
@@ -333,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.analyze:
         try:
-            raw = _read_source(Path.cwd())
+            raw = _read_source(Path.cwd(), args.source)
             text = raw.decode("utf-8")
         except (DocumentError, UnicodeError) as err:
             code = err.code if isinstance(err, DocumentError) else "BAD_FILE"
@@ -363,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "UNAVAILABLE", "error": "CONFIG"}))
         return 1
     try:
-        print(json.dumps(compile_batch(Path.cwd(), Path(out_env))))
+        print(json.dumps(compile_batch(Path.cwd(), Path(out_env), source_name=args.source)))
         return 0
     except DocumentError as err:
         print(json.dumps({"status": "NEEDS_REVIEW", "error": err.code, "line": err.line}))

@@ -250,6 +250,37 @@ Grid: 5 nm
             self.assertEqual(diag_payload["failures"][0]["error"], "REDUNDANT_MASK")
             self.assertIsNone(diag_payload["failures"][0]["minimizedRule"]["exceptInside"])
 
+    def test_custom_source_filename_and_traversal_rejection(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work, out = root / "work", root / "out"
+            work.mkdir()
+            (work / "asap7.md").write_bytes((ROOT / "examples/open-pdk/asap7-m1-m3.md").read_bytes())
+
+            summary = compile_batch(work, out, source_name="asap7.md")
+            self.assertEqual(summary["status"], "GENERATED")
+            manifest = json.loads((out / summary["job"] / "manifest.json").read_text("utf-8"))
+            self.assertEqual(manifest["source"], "asap7.md")
+            self.manifest_validator.validate(manifest)
+            self.assertEqual(verify_batch(out / summary["job"])["status"], "VERIFIED")
+
+            proc = subprocess.run(
+                [sys.executable, "-I", "-B", str(ROOT / "engine/batch.py"), "--source", "asap7.md"],
+                cwd=work,
+                env={"QA_OUTPUT_DIR": str(out)},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            cli_payload = json.loads(proc.stdout)
+            self.assertEqual(cli_payload["status"], "GENERATED")
+            cli_manifest = json.loads((out / cli_payload["job"] / "manifest.json").read_text("utf-8"))
+            self.assertEqual(cli_manifest["source"], "asap7.md")
+
+            for bad_name in ("../evil.md", "sub/a.md", "rules.txt", "a..b.md"):
+                with self.subTest(bad_name=bad_name), self.assertRaisesRegex(DocumentError, "BAD_FILE"):
+                    compile_batch(work, out, source_name=bad_name)
+
     def test_off_grid_multi_tier_and_2d_grid_batch(self):
         lines = [
             "# Stress batch",

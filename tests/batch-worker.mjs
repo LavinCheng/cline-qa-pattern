@@ -45,7 +45,9 @@ try {
 
   // 1. Reject unexpected parameters and missing rules.md
   assert.equal((await batchTool.execute({ path: "rules.md" }, ctx)).status, "INVALID_INPUT")
+  assert.equal((await batchTool.execute({ source: "../evil.md" }, ctx)).status, "INVALID_INPUT")
   assert.equal((await analyzeTool.execute({ path: "rules.md" }, ctx)).status, "INVALID_INPUT")
+  assert.equal((await analyzeTool.execute({ source: "sub/a.md" }, ctx)).status, "INVALID_INPUT")
   const missing = await batchTool.execute({}, ctx)
   assert.deepEqual(missing, { status: "NEEDS_REVIEW", error: "BAD_FILE", line: 0 })
 
@@ -73,11 +75,20 @@ try {
   const manifest = JSON.parse(readFileSync(join(jobDir, "manifest.json"), "utf8"))
   assert.equal(manifest.status, "GENERATED")
 
-  // 3. Slash command happy path & argument rejection
-  assert.match(await batchCmd.handler("unexpected"), /无需参数/)
+  // 3. Slash command happy path, custom source file & argument rejection
+  assert.match(await batchCmd.handler("../evil.md"), /用法 \/qa-batch/)
   const reply = await batchCmd.handler("")
   assert.match(reply, /3\/3 条规则已编译 · 194 个用例/)
   assert.match(reply, /未执行 DRC/)
+
+  copyFileSync(join(repoRoot, "examples/open-pdk/asap7-m1-m3.md"), join(cwd, "custom.md"))
+  const customTool = await batchTool.execute({ source: "custom.md" }, ctx)
+  assert.equal(customTool.status, "GENERATED")
+  assert.equal(customTool.total, 9)
+  const customManifest = JSON.parse(readFileSync(join(process.env.QA_OUTPUT_DIR, customTool.job, "manifest.json"), "utf8"))
+  assert.equal(customManifest.source, "custom.md")
+  const customReply = await batchCmd.handler("custom.md")
+  assert.match(customReply, /9\/9 条规则已编译/)
 
   // 4. Partial batch isolates per-rule errors and warns about incomplete coverage
   writeFileSync(

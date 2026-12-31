@@ -266,3 +266,33 @@ it("compiles batch rules, warns on partial review and switches to review diagnos
 	expect(container.textContent).toContain("REDUNDANT_MASK");
 	expect(container.textContent).toContain("冗余或无效掩膜层");
 });
+it("refreshes workspace .md files and compiles the selected file", async () => {
+	invoke
+		.mockResolvedValueOnce({ sources: ["rules.md", "asap7-m1-m3.md"] })
+		.mockResolvedValueOnce({
+			batch: { ...compilerBatch, source: "asap7-m1-m3.md" },
+			sources: ["rules.md", "asap7-m1-m3.md"],
+		});
+	await click("刷新 .md");
+	expect(invoke.mock.calls[0].slice(0, 2)).toEqual([
+		"qa_pattern_run",
+		{ action: "list_sources" },
+	]);
+	const select = container.querySelector(
+		'select[aria-label="规则文件"]',
+	) as HTMLSelectElement;
+	expect(select).toBeTruthy();
+	await act(async () => {
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLSelectElement.prototype,
+			"value",
+		)?.set;
+		setter?.call(select, "asap7-m1-m3.md");
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await click("批量编译");
+	expect(invoke.mock.calls[1].slice(0, 2)).toEqual([
+		"qa_pattern_run",
+		{ action: "compile_batch", source: "asap7-m1-m3.md" },
+	]);
+});

@@ -21,7 +21,7 @@
     "version": { "const": 1 },
     "job": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
     "status": { "enum": ["GENERATED", "PARTIAL", "NEEDS_REVIEW"] },
-    "source": { "const": "rules.md" },
+    "source": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.md$" },
     "sourceSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
     "gridNm": { "type": "integer", "minimum": 1, "maximum": 10000 },
     "combinedGds": { "oneOf": [{ "const": "pattern.gds" }, { "type": "null" }] },

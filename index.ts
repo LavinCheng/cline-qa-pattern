@@ -14,6 +14,11 @@ const invalid = { status: "INVALID_INPUT" } as const
 const hexJob = /^[a-f0-9]{32}$/
 const errorCode = /^[A-Z_]{1,32}$/
 const ruleIdPattern = /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/
+const sourceFilePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md$/
+
+function validSourceName(value: unknown): value is string {
+  return typeof value === "string" && !value.includes("..") && sourceFilePattern.test(value)
+}
 
 type ReviewItem = {
   id: string
@@ -82,12 +87,14 @@ async function generate(cwd?: string, signal?: AbortSignal, bindings?: Record<st
   } catch { return unavailable }
 }
 
-async function compileBatch(cwd?: string, signal?: AbortSignal): Promise<BatchResult> {
+async function compileBatch(cwd?: string, signal?: AbortSignal, source?: string): Promise<BatchResult> {
   const python = process.env.QA_PYTHON
   const out = process.env.QA_OUTPUT_DIR
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
+  if (source !== undefined && !validSourceName(source)) return unavailable
   try {
-    const { stdout } = await run(python, ["-I", "-B", batchScript], {
+    const args = ["-I", "-B", batchScript, ...(source ? ["--source", source] : [])]
+    const { stdout } = await run(python, args, {
       cwd, env: { QA_OUTPUT_DIR: out }, signal, timeout: 120000, maxBuffer: 65536,
     })
     const r = JSON.parse(stdout) as Record<string, unknown>
@@ -142,11 +149,13 @@ async function compileBatch(cwd?: string, signal?: AbortSignal): Promise<BatchRe
   } catch { return unavailable }
 }
 
-async function analyzeBatch(cwd?: string, signal?: AbortSignal) {
+async function analyzeBatch(cwd?: string, signal?: AbortSignal, source?: string) {
   const python = process.env.QA_PYTHON
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python)) return unavailable
+  if (source !== undefined && !validSourceName(source)) return unavailable
   try {
-    const { stdout } = await run(python, ["-I", "-B", batchScript, "--analyze"], {
+    const args = ["-I", "-B", batchScript, "--analyze", ...(source ? ["--source", source] : [])]
+    const { stdout } = await run(python, args, {
       cwd, env: {}, signal, timeout: 30000, maxBuffer: 65536,
     })
     const r = JSON.parse(stdout) as Record<string, unknown>
@@ -275,20 +284,36 @@ const plugin: AgentPlugin = {
     }))
     api.registerTool(createTool({
       name: "qa_compile_batch",
-      description: "Compile the local workspace rules.md with the batch QA compiler (Layer definitions, boolean expressions, when/tier/except clauses) into independently verified per-rule JSON contracts, manifest.json and combined pattern.gds. Accepts {} only; never pass raw rule text or paths. On PARTIAL or NEEDS_REVIEW report every review item and never claim complete coverage. No DRC.",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      description: "Compile a local workspace .md rule file (default rules.md) with the batch QA compiler (Layer definitions, boolean expressions, when/tier/except clauses) into independently verified per-rule JSON contracts, manifest.json and combined pattern.gds. Never pass raw rule text or paths; optional source must be a single-segment .md filename in the workspace root. On PARTIAL or NEEDS_REVIEW report every review item and never claim complete coverage. No DRC.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          source: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.md$" },
+        },
+        additionalProperties: false,
+      },
       async execute(input: unknown, context) {
-        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length > 0) return invalid
-        return compileBatch(root || context.cwd, context.signal)
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(k => k !== "source")) return invalid
+        const rec = input as Record<string, unknown>
+        if ("source" in rec && !validSourceName(rec.source)) return invalid
+        return compileBatch(root || context.cwd, context.signal, rec.source as string | undefined)
       },
     }))
     api.registerTool(createTool({
       name: "qa_analyze_rules",
-      description: "Dry-run capability and gap analysis on the local workspace rules.md without writing GDS. Returns sanitized readiness counts, error codes and remediation routes (REUSE, REVIEW_SEMANTICS, EXTEND_OPERATOR). Accepts {} only; never pass raw rule text.",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      description: "Dry-run capability and gap analysis on a local workspace .md rule file (default rules.md) without writing GDS. Returns sanitized readiness counts, error codes and remediation routes (REUSE, REVIEW_SEMANTICS, EXTEND_OPERATOR). Optional source must be a single-segment .md filename in the workspace root.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          source: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.md$" },
+        },
+        additionalProperties: false,
+      },
       async execute(input: unknown, context) {
-        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length > 0) return invalid
-        return analyzeBatch(root || context.cwd, context.signal)
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(k => k !== "source")) return invalid
+        const rec = input as Record<string, unknown>
+        if ("source" in rec && !validSourceName(rec.source)) return invalid
+        return analyzeBatch(root || context.cwd, context.signal, rec.source as string | undefined)
       },
     }))
     api.registerCommand({
@@ -308,10 +333,11 @@ const plugin: AgentPlugin = {
       },
     })
     api.registerCommand({
-      name: "qa-batch", description: "用批量编译器编译工作区 rules.md 并独立校验合并后的 GDS",
+      name: "qa-batch", description: "用批量编译器编译工作区 .md 规则文件并独立校验合并后的 GDS",
       async handler(input) {
-        if (input.trim()) return "用法 /qa-batch（无需参数，自动编译工作区根目录 rules.md）"
-        return formatBatchReply(await compileBatch(root))
+        const arg = input.trim()
+        if (arg && !validSourceName(arg)) return "用法 /qa-batch 或 /qa-batch <工作区根目录下的 .md 文件名>"
+        return formatBatchReply(await compileBatch(root, undefined, arg || undefined))
       },
     })
   },

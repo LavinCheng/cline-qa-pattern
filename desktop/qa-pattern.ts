@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -16,6 +16,10 @@ const id = z.string().regex(/^[a-f0-9]{32}$/);
 const alias = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/);
 const label = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,15}$/);
 const batchRuleId = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,31}$/);
+const sourceFile = z
+	.string()
+	.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md$/)
+	.refine((v) => !v.includes(".."));
 const errorCode = z.string().regex(/^[A-Z_]{1,32}$/);
 const integer = z.number().int().positive().max(20000);
 const nonNeg = z.number().int().nonnegative();
@@ -74,7 +78,13 @@ const batchToolSummary = z.union([
 
 const request = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("generate") }).strict(),
-	z.object({ action: z.literal("compile_batch") }).strict(),
+	z
+		.object({
+			action: z.literal("compile_batch"),
+			source: sourceFile.optional(),
+		})
+		.strict(),
+	z.object({ action: z.literal("list_sources") }).strict(),
 	z.object({ action: z.literal("load"), job: id }).strict(),
 	z
 		.object({
@@ -192,7 +202,7 @@ const manifestDoc = z.object({
 	version: z.literal(1),
 	job: id,
 	status: z.enum(["GENERATED", "PARTIAL", "NEEDS_REVIEW"]),
-	source: z.literal("rules.md"),
+	source: sourceFile,
 	gridNm: z.number().int().min(1).max(10000),
 	combinedGds: z.union([z.literal("pattern.gds"), z.null()]),
 	layerMap: batchLayerMap,
@@ -350,6 +360,7 @@ async function runTool(
 	cwd: string,
 	entry: string,
 	toolName: "qa_generate_gds" | "qa_compile_batch",
+	toolInput: Record<string, unknown> = {},
 ) {
 	const sessionId = randomUUID();
 	const loaded = await getProcessPluginRegistry().loadForSession({
@@ -371,15 +382,39 @@ async function runTool(
 			.getRegistrySnapshot()
 			.tools.find((t) => t.name === toolName);
 		if (!tool) throw Error("Missing tool");
-		const response = await tool.execute(
-			{},
-			{ sessionId, agentId: "qa-pattern", iteration: 1 },
-		);
+		const response = await tool.execute(toolInput, {
+			sessionId,
+			agentId: "qa-pattern",
+			iteration: 1,
+		});
 		return toolName === "qa_compile_batch"
 			? batchToolSummary.parse(response)
 			: summary.parse(response);
 	} finally {
 		await loaded.release();
+	}
+}
+
+async function listSources(cwd: string): Promise<string[]> {
+	try {
+		const entries = await readdir(cwd);
+		const found: string[] = [];
+		for (const name of entries) {
+			if (!sourceFile.safeParse(name).success) continue;
+			try {
+				if ((await lstat(join(cwd, name))).isFile()) {
+					found.push(name);
+				}
+			} catch {}
+		}
+		found.sort((a, b) => {
+			if (a === "rules.md") return -1;
+			if (b === "rules.md") return 1;
+			return a.localeCompare(b);
+		});
+		return found;
+	} catch {
+		return [];
 	}
 }
 
@@ -449,6 +484,7 @@ async function readCompilerBatch(dir: string, job: string) {
 	return {
 		mode: "batch" as const,
 		job,
+		source: manifest.source,
 		status: manifest.status,
 		gridNm: manifest.gridNm,
 		summary: manifest.summary,
@@ -532,6 +568,9 @@ export async function runQaPattern(cwd: string, entry: string, input: unknown) {
 			await promisify(execFile)("/usr/bin/open", [cwd], { timeout: 5000 });
 			return { ok: true };
 		}
+		if (req.action === "list_sources") {
+			return { sources: await listSources(cwd) };
+		}
 		if (req.action === "load_rule") {
 			const detail = await readBatchRule(root, req.job, req.ordinal);
 			return { detail };
@@ -544,7 +583,12 @@ export async function runQaPattern(cwd: string, entry: string, input: unknown) {
 			if (r.status !== "GENERATED" || !("job" in r)) return { error: "ENGINE" };
 			job = r.job;
 		} else if (req.action === "compile_batch") {
-			const r = await runTool(cwd, entry, "qa_compile_batch");
+			const r = await runTool(
+				cwd,
+				entry,
+				"qa_compile_batch",
+				req.source ? { source: req.source } : {},
+			);
 			if (r.status === "UNAVAILABLE") return { error: "ENGINE" };
 			if (!("job" in r)) return { error: r.error, line: r.line };
 			job = r.job;
@@ -556,7 +600,7 @@ export async function runQaPattern(cwd: string, entry: string, input: unknown) {
 			});
 			return { ok: true };
 		}
-		return { batch };
+		return { batch, sources: await listSources(cwd) };
 	} catch {
 		return {
 			error:

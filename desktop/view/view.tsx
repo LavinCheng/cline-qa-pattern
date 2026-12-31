@@ -146,6 +146,7 @@ type CompiledRuleDetail = {
 type CompilerBatch = {
 	mode: "batch";
 	job: string;
+	source?: string;
 	status: "GENERATED" | "PARTIAL" | "NEEDS_REVIEW";
 	gridNm: number;
 	summary: {
@@ -487,6 +488,27 @@ export function QaPatternView() {
 	const [busy, setBusy] = useState("");
 	const [job, editJob] = useState("");
 	const [error, showError] = useState("");
+	const [sources, setSources] = useState<string[]>(["rules.md"]);
+	const [sourceFile, setSourceFile] = useState("rules.md");
+	const [sourcesLoaded, setSourcesLoaded] = useState(false);
+
+	async function refreshSources() {
+		try {
+			const res = await desktopClient.invoke<{
+				sources?: string[];
+				error?: string;
+			}>("qa_pattern_run", { action: "list_sources" }, { timeoutMs: 10000 });
+			if (res.sources && res.sources.length > 0) {
+				setSources(res.sources);
+				setSourceFile((prev) =>
+					res.sources!.includes(prev) ? prev : res.sources![0],
+				);
+				setSourcesLoaded(true);
+			}
+		} catch {
+			showError("无法读取工作区 .md 文件列表。");
+		}
+	}
 
 	async function invoke(action: string, extra?: Record<string, unknown>) {
 		if (busy) return;
@@ -504,15 +526,22 @@ export function QaPatternView() {
 					? { action, job: job.trim() }
 					: action === "reveal"
 						? { action, job: batch?.job }
-						: { action, ...extra };
+						: action === "compile_batch" && sourceFile && sourceFile !== "rules.md"
+							? { action, source: sourceFile }
+							: { action, ...extra };
 			const res = await desktopClient.invoke<{
 				batch?: AnyBatch;
 				detail?: CompiledRuleDetail;
+				sources?: string[];
 				error?: string;
 				line?: number;
 			}>("qa_pattern_run", args, {
 				timeoutMs: action === "compile_batch" ? 130000 : 35000,
 			});
+			if (res.sources && res.sources.length > 0) {
+				setSources(res.sources);
+				setSourcesLoaded(true);
+			}
 			if (res.error) {
 				showError(
 					(res.line ? "rules.md 第 " + res.line + " 行 · " : "") +
@@ -530,6 +559,9 @@ export function QaPatternView() {
 			}
 			if (res.batch) {
 				setBatch(res.batch);
+				if (res.batch.mode === "batch" && res.batch.source) {
+					setSourceFile(res.batch.source);
+				}
 				setSelected(0);
 				setAxis("X");
 				setPlus(false);
@@ -669,7 +701,33 @@ export function QaPatternView() {
 						title="打开工作区"
 					>
 						<FileText size={16} />
-						rules.md
+					</button>
+					<select
+						aria-label="规则文件"
+						className={s.sourceSelect}
+						value={sourceFile}
+						disabled={!!busy}
+						onFocus={() => {
+							if (!sourcesLoaded) void refreshSources();
+						}}
+						onChange={(e) => setSourceFile(e.target.value)}
+					>
+						{(sources.includes(sourceFile)
+							? sources
+							: [sourceFile, ...sources]
+						).map((name) => (
+							<option key={name} value={name}>
+								{name}
+							</option>
+						))}
+					</select>
+					<button
+						disabled={!!busy}
+						type="button"
+						onClick={() => void refreshSources()}
+						title="刷新工作区 .md 列表"
+					>
+						刷新 .md
 					</button>
 					<ArrowRight size={15} />
 					<code>rule.json</code>

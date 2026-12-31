@@ -55,6 +55,17 @@ try {
   assert.equal(partial.batch.summary.compiled, 1)
   assert.equal(partial.batch.summary.review, 1)
 
+  // 6. list_sources & custom .md source selection with traversal rejection
+  copyFileSync(join(repoRoot, "examples/open-pdk/asap7-m1-m3.md"), join(cwd, "asap7.md"))
+  const listed = await runQaPattern(cwd, entry, { action: "list_sources" })
+  assert.deepEqual(listed.sources, ["rules.md", "asap7.md"])
+
+  const customCompiled = await runQaPattern(cwd, entry, { action: "compile_batch", source: "asap7.md" })
+  assert(customCompiled.batch && "mode" in customCompiled.batch && customCompiled.batch.mode === "batch")
+  assert.equal(customCompiled.batch.source, "asap7.md")
+  assert.equal(customCompiled.batch.summary.total, 9)
+  assert.deepEqual(await runQaPattern(cwd, entry, { action: "compile_batch", source: "../evil.md" }), { error: "INVALID" })
+
   console.log("Desktop sidecar batch + legacy OK", compiled.batch.job)
 } finally {
   rmSync(cwd, { recursive: true, force: true })
