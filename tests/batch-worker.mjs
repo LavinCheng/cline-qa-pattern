@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
@@ -113,4 +113,44 @@ try {
 } finally {
   await loaded.shutdown?.()
   rmSync(cwd, { recursive: true, force: true })
+}
+
+// 6. Verify zero-env-var fallback via workspace .cline/qa-pattern.json
+const savedPy = process.env.QA_PYTHON
+const savedOut = process.env.QA_OUTPUT_DIR
+const cfgCwd = mkdtempSync(join(tmpdir(), "qa-cfg-"))
+const cfgOut = mkdtempSync(join(tmpdir(), "qa-cfg-out-"))
+let cfgLoaded
+try {
+  delete process.env.QA_PYTHON
+  delete process.env.QA_OUTPUT_DIR
+  mkdirSync(join(cfgCwd, ".cline"), { recursive: true })
+  writeFileSync(
+    join(cfgCwd, ".cline", "qa-pattern.json"),
+    JSON.stringify({ python: savedPy, outputDir: cfgOut }),
+  )
+  copyFileSync(join(repoRoot, "examples/open-pdk/asap7-m1-m3.md"), join(cfgCwd, "rules.md"))
+  cfgLoaded = await resolveAndLoadAgentPlugins({
+    cwd: cfgCwd,
+    pluginPaths: [pluginEntry],
+    mode: "worker",
+    client: { name: "cline-desktop" },
+    session: { sessionId: "qa-cfg-test" },
+    policy: { "*": { enabled: false }, "qa-pattern": { enabled: true } },
+  })
+  assert.deepEqual(cfgLoaded.failures, [])
+  const reg2 = createContributionRegistry({ extensions: cfgLoaded.extensions })
+  await reg2.initialize()
+  const tool2 = reg2.getRegistrySnapshot().tools.find((t) => t.name === "qa_compile_batch")
+  const res2 = await tool2.execute({}, { agentId: "qa", iteration: 1, sessionId: "qa-cfg-test" })
+  assert.equal(res2.status, "GENERATED")
+  assert.equal(res2.total, 9)
+  assert(existsSync(join(cfgOut, res2.job, "manifest.json")))
+  console.log("Zero-env qa-pattern.json fallback OK", res2.job)
+} finally {
+  if (savedPy !== undefined) process.env.QA_PYTHON = savedPy
+  if (savedOut !== undefined) process.env.QA_OUTPUT_DIR = savedOut
+  await cfgLoaded?.shutdown?.()
+  rmSync(cfgCwd, { recursive: true, force: true })
+  rmSync(cfgOut, { recursive: true, force: true })
 }

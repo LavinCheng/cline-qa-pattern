@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process"
-import { isAbsolute } from "node:path"
+import { lstatSync, readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { isAbsolute, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { createTool, type AgentPlugin } from "@cline/core"
@@ -66,9 +68,42 @@ function validReview(value: unknown): value is ReviewItem {
     && typeof r.error === "string" && errorCode.test(r.error)
 }
 
+function readConfigFile(path: string): { python?: string; outputDir?: string } {
+  try {
+    const stat = lstatSync(path)
+    if (!stat.isFile() || stat.size > 16384) return {}
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    const out: { python?: string; outputDir?: string } = {}
+    if (typeof parsed.python === "string" && isAbsolute(parsed.python)) out.python = parsed.python
+    if (typeof parsed.outputDir === "string" && isAbsolute(parsed.outputDir)) out.outputDir = parsed.outputDir
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function resolveRuntimePaths(cwd?: string): { python?: string; out?: string } {
+  let python = process.env.QA_PYTHON && isAbsolute(process.env.QA_PYTHON) ? process.env.QA_PYTHON : undefined
+  let out = process.env.QA_OUTPUT_DIR && isAbsolute(process.env.QA_OUTPUT_DIR) ? process.env.QA_OUTPUT_DIR : undefined
+  if (python && out) return { python, out }
+  const home = homedir()
+  const candidates = [
+    ...(cwd && isAbsolute(cwd) ? [join(cwd, ".cline", "qa-pattern.json")] : []),
+    join(home, "Documents", "Cline", "qa-pattern.json"),
+    join(home, ".cline", "qa-pattern.json"),
+  ]
+  for (const cfgPath of candidates) {
+    const cfg = readConfigFile(cfgPath)
+    if (!python && cfg.python) python = cfg.python
+    if (!out && cfg.outputDir) out = cfg.outputDir
+    if (python && out) break
+  }
+  return { python, out }
+}
+
 async function generate(cwd?: string, signal?: AbortSignal, bindings?: Record<string, string>) {
-  const python = process.env.QA_PYTHON
-  const out = process.env.QA_OUTPUT_DIR
+  const { python, out } = resolveRuntimePaths(cwd)
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
   try {
     const { stdout } = await run(python, ["-I", "-B", script, ...(bindings ? [JSON.stringify(bindings)] : [])], {
@@ -88,8 +123,7 @@ async function generate(cwd?: string, signal?: AbortSignal, bindings?: Record<st
 }
 
 async function compileBatch(cwd?: string, signal?: AbortSignal, source?: string): Promise<BatchResult> {
-  const python = process.env.QA_PYTHON
-  const out = process.env.QA_OUTPUT_DIR
+  const { python, out } = resolveRuntimePaths(cwd)
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python) || !out || !isAbsolute(out)) return unavailable
   if (source !== undefined && !validSourceName(source)) return unavailable
   try {
@@ -150,7 +184,7 @@ async function compileBatch(cwd?: string, signal?: AbortSignal, source?: string)
 }
 
 async function analyzeBatch(cwd?: string, signal?: AbortSignal, source?: string) {
-  const python = process.env.QA_PYTHON
+  const { python } = resolveRuntimePaths(cwd)
   if (!cwd || !isAbsolute(cwd) || !python || !isAbsolute(python)) return unavailable
   if (source !== undefined && !validSourceName(source)) return unavailable
   try {
@@ -229,7 +263,7 @@ async function analyzeBatch(cwd?: string, signal?: AbortSignal, source?: string)
 
 function formatBatchReply(result: BatchResult): string {
   if (result.status === "UNAVAILABLE") {
-    return "批量编译失败，请检查工作区、QA_PYTHON（需包含 klayout 和 z3-solver）以及 QA_OUTPUT_DIR。"
+    return "批量编译失败，请检查工作区、QA_PYTHON / QA_OUTPUT_DIR 或 ~/Documents/Cline/qa-pattern.json（需包含 klayout 和 z3-solver）。"
   }
   if (!("job" in result)) {
     return "rules.md " + (result.line ? "第 " + result.line + " 行 " : "") + result.error + "，未生成文件。"
@@ -327,7 +361,7 @@ const plugin: AgentPlugin = {
         }
         const result = await generate(root, undefined, proposal)
         if (result.status === "NEEDS_REVIEW") return "rules.md " + (result.line ? "第 " + result.line + " 行 " : "") + result.error + "，未生成文件。"
-        if (result.status !== "GENERATED") return "生成失败，请检查工作区、QA_PYTHON、KLayout 和 QA_OUTPUT_DIR。"
+        if (result.status !== "GENERATED") return "生成失败，请检查工作区、KLayout 以及 QA_PYTHON / QA_OUTPUT_DIR 或 ~/Documents/Cline/qa-pattern.json。"
         return [result.rules + " 条规则 · Good " + result.good + " · Bad " + result.bad,
           "rule.json → pattern.json → pattern.gds", "本地任务 " + result.job].join("\n")
       },

@@ -79,6 +79,21 @@ class InstallBatchTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 install_batch.install_plugin(workspace)
 
+    def test_write_runtime_config_and_global_dir_helper(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin_dir = root / "Documents/Cline/Plugins/qa-pattern"
+            updated = install_batch.install_to_dir(plugin_dir)
+            self.assertEqual(len(updated), len(install_batch.MANAGED_FILES))
+            self.assertEqual(install_batch.install_to_dir(plugin_dir, check=True), [])
+
+            cfg_path = root / "Documents/Cline/qa-pattern.json"
+            out_dir = root / "Documents/Cline/QA-Pattern-Output"
+            install_batch.write_runtime_config(cfg_path, Path(sys.executable), out_dir)
+            cfg = json.loads(cfg_path.read_text("utf-8"))
+            self.assertEqual(cfg, {"python": sys.executable, "outputDir": str(out_dir)})
+            self.assertTrue(out_dir.is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()
