@@ -20,11 +20,15 @@ MANAGED_FILES = (
     "engine/compiler/combine.py",
     "engine/compiler/capabilities.py",
     "engine/compiler/benchmark.py",
+    "engine/compiler/diagnostics.py",
+    "engine/compiler/compare.py",
+    "engine/compiler/sdk.py",
     "schemas/rule.schema.json",
     "schemas/coverage.schema.json",
     "schemas/ssp.schema.json",
     "schemas/pattern.schema.json",
     "schemas/manifest.schema.json",
+    "schemas/report.schema.json",
     "skills/qa-pattern/SKILL.md",
 )
 

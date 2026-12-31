@@ -14,7 +14,6 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine.batch import verify_batch
 from engine.compiler.verify import VerificationError
 
 _ACTUAL_MAP = {
@@ -86,6 +85,8 @@ def expected_for_intent(intent: str) -> str:
 def compare_job(job_dir: Path, verdicts: dict[str, str], *, verify_first: bool = True) -> dict:
     """Compare sanitized DRC verdicts against a verified batch compiler job."""
     if verify_first:
+        from engine.batch import verify_batch
+
         try:
             verify_batch(job_dir)
         except VerificationError as err:

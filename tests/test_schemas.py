@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 
 from engine.batch import compile_batch
 from engine.compiler import coverage, frontend, symbolic
+from engine.compiler.compare import compare_job, expected_for_intent
 from engine.compiler.verify import verify
 from engine.patterns import write_gds
 
@@ -21,7 +22,7 @@ class SchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.validators = {}
-        for name in ("rule", "coverage", "ssp", "pattern", "manifest"):
+        for name in ("rule", "coverage", "ssp", "pattern", "manifest", "report"):
             schema = json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text())
             Draft202012Validator.check_schema(schema)
             cls.validators[name] = Draft202012Validator(schema)
@@ -46,7 +47,14 @@ class SchemaTests(unittest.TestCase):
             work.mkdir()
             (work / "rules.md").write_bytes(raw)
             summary = compile_batch(work, out)
-            cls.manifest = json.loads((out / summary["job"] / "manifest.json").read_text())
+            job_dir = out / summary["job"]
+            cls.manifest = json.loads((job_dir / "manifest.json").read_text())
+            verdicts = {}
+            for item in cls.manifest["rules"]:
+                pat = json.loads((job_dir / item["dir"] / "pattern.json").read_text())
+                for c in pat["cases"]:
+                    verdicts[c["cell"]] = expected_for_intent(c["intent"])
+            cls.report = compare_job(job_dir, verdicts)
 
     def test_all_artifacts(self):
         self.assertEqual({a["ssp"]["measure"] for a in self.artifacts}, {"spacing", "width", "enclosure"})
@@ -55,6 +63,7 @@ class SchemaTests(unittest.TestCase):
                 with self.subTest(rule=artifacts["rule"]["entry"]["id"], name=name):
                     self.validators[name].validate(json.loads(json.dumps(artifact)))
         self.validators["manifest"].validate(self.manifest)
+        self.validators["report"].validate(self.report)
 
     def test_reject_malformed_contracts(self):
         spacing = next(a for a in self.artifacts if a["ssp"]["measure"] == "spacing")

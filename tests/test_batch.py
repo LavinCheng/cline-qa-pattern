@@ -201,6 +201,34 @@ Grid: 5 nm
             )
             self.assertEqual(json.loads(check.stdout)["status"], "VERIFIED")
 
+            for flag, expected_key in (("--capabilities", "dialect"), ("--sdk", "sdkVersion"), ("--analyze", "summary")):
+                res = subprocess.run(
+                    [sys.executable, "-I", "-B", str(ROOT / "engine/batch.py"), flag],
+                    cwd=work,
+                    env={},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn(expected_key, json.loads(res.stdout))
+
+            (work / "rules.md").write_text(
+                "Grid: 5 nm\n- Bad: spacing(A OR (A AND B)) >= 20 nm\n  except both inside M\n",
+                encoding="utf-8",
+            )
+            diag = subprocess.run(
+                [sys.executable, "-I", "-B", str(ROOT / "engine/batch.py"), "--diagnose"],
+                cwd=work,
+                env={},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            diag_payload = json.loads(diag.stdout)
+            self.assertEqual(diag_payload["status"], "DIAGNOSED")
+            self.assertEqual(diag_payload["failures"][0]["error"], "REDUNDANT_MASK")
+            self.assertIsNone(diag_payload["failures"][0]["minimizedRule"]["exceptInside"])
+
     def test_off_grid_multi_tier_and_2d_grid_batch(self):
         lines = [
             "# Stress batch",

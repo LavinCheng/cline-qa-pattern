@@ -18,7 +18,6 @@ import klayout.db as db
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine.batch import compile_batch, verify_batch
 from engine.compiler.coverage import first_on_grid
 from engine.compiler.verify import VerificationError, verify
 
@@ -183,6 +182,8 @@ def inject_faults(rule: dict, pattern: dict, gds_path: Path, scratch_dir: Path) 
 
 def run_benchmark(seed: int = 42, count: int = 12) -> dict:
     """Generate synthetic L1-L6 rules, compile, verify and run fault injection."""
+    from engine.batch import compile_batch, verify_batch
+
     rng = random.Random(seed)
     levels = ["L1", "L2", "L3", "L4", "L5", "L6"]
     by_level = {lvl: {"documents": 0, "compiled": 0, "review": 0, "cases": 0} for lvl in levels}
